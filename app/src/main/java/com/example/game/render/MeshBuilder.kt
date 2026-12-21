@@ -134,8 +134,8 @@ object MeshBuilder {
                 verts[p++] = nx
                 verts[p++] = ny
                 verts[p++] = nz
-                verts[p++] = gx * 0.28f
-                verts[p++] = gz * 0.28f
+                verts[p++] = (x + terrain.halfSize) * 0.22f
+                verts[p++] = (z + terrain.halfSize) * 0.22f
                 verts[p++] = r
                 verts[p++] = g
                 verts[p++] = b

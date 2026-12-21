@@ -170,14 +170,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun updateCameraAndKeys(dt: Float) {
         if (simulation.phase == GamePhase.LAUNCHER) {
+            val hq = simulation.terrain.playerHqPos
             camDesiredYaw += dt * 0.12f
             camYaw = camDesiredYaw
-            camDesiredX = sin(camYaw * 0.5f) * 6f
-            camDesiredZ = cos(camYaw * 0.5f) * 6f
+            camDesiredX = hq.first + 8f + sin(camYaw * 0.5f) * 8f
+            camDesiredZ = hq.second - 8f + cos(camYaw * 0.5f) * 8f
             camTargetX += (camDesiredX - camTargetX) * (dt * 3f).coerceAtMost(1f)
             camTargetZ += (camDesiredZ - camTargetZ) * (dt * 3f).coerceAtMost(1f)
-            camDistance += (46f - camDistance) * (dt * 3f).coerceAtMost(1f)
-            camDesiredDistance = 46f
+            camDistance += (52f - camDistance) * (dt * 3f).coerceAtMost(1f)
+            camDesiredDistance = 52f
             return
         }
 
@@ -238,7 +239,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             camDesiredYaw += keyVelRot * dt * 1.55f
         }
         if (wantZoom != 0f) {
-            camDesiredDistance = (camDesiredDistance + wantZoom * dt * 28f).coerceIn(18f, 76f)
+            camDesiredDistance = (camDesiredDistance + wantZoom * dt * 44f).coerceIn(18f, 145f)
         }
 
         // Action Camera tracks heavy clashes unless player manually moved camera recently
@@ -314,12 +315,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun startBattle() {
         simulation.setupBattle(_selectedCampaign.value, _selectedNation.value, _selectedDifficulty.value, startPlaying = true)
         val hq = simulation.terrain.playerHqPos
-        camDesiredX = hq.first + 8f
-        camDesiredZ = hq.second - 8f
+        camDesiredX = hq.first + 9f
+        camDesiredZ = hq.second - 9f
         camTargetX = camDesiredX
         camTargetZ = camDesiredZ
-        camDesiredDistance = 38f
-        camDistance = 42f
+        camDesiredDistance = 46f
+        camDistance = 52f
         camDesiredYaw = 0.78f
         camYaw = 0.78f
         camPitch = 0.76f
@@ -475,9 +476,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmPendingBuildingAtCenter() {
         val b = _pendingBuilding.value ?: return
         if (simulation.confirmBuildingPlacement(b, lastGhostWorldX, lastGhostWorldZ, _placementYaw.value)) {
-            _pendingBuilding.value = null
-            _touchMode.value = TouchMode.PAN
-            _hudState.value = simulation.buildHudSnapshot()
+            val hud = simulation.buildHudSnapshot()
+            _hudState.value = hud
+            val cost = GameCatalog.buildingStatsMap[b]?.cost ?: Int.MAX_VALUE
+            if (!b.isWall || hud.supplies < cost) {
+                _pendingBuilding.value = null
+                _touchMode.value = TouchMode.PAN
+            } else {
+                simulation.updatePlacementGhost(b, lastGhostWorldX + 4.1f, lastGhostWorldZ, _placementYaw.value)
+            }
         }
     }
 
@@ -546,7 +553,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun zoomCameraAt(factor: Float, screenX: Float, screenY: Float) {
         yieldActionCamera()
         val before = rendererRef?.raycastScreen(screenX, screenY)
-        camDesiredDistance = (camDesiredDistance / factor).coerceIn(18f, 76f)
+        camDesiredDistance = (camDesiredDistance / factor).coerceIn(18f, 145f)
         if (before != null && factor > 1.0f) {
             val half = simulation.terrain.halfSize - 4f
             camDesiredX = (camDesiredX + (before.first - camDesiredX) * 0.14f).coerceIn(-half, half)
@@ -556,7 +563,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun zoomStep(zoomIn: Boolean) {
         yieldActionCamera()
-        camDesiredDistance = (camDesiredDistance + if (zoomIn) -7f else 7f).coerceIn(18f, 76f)
+        camDesiredDistance = (camDesiredDistance + if (zoomIn) -11f else 11f).coerceIn(18f, 145f)
     }
 
     fun rotateCamera(deltaRad: Float) {
@@ -575,9 +582,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             lastGhostWorldX = world.first
             lastGhostWorldZ = world.second
             if (simulation.confirmBuildingPlacement(pending, world.first, world.second, _placementYaw.value)) {
-                _pendingBuilding.value = null
-                _touchMode.value = TouchMode.PAN
-                _hudState.value = simulation.buildHudSnapshot()
+                val hud = simulation.buildHudSnapshot()
+                _hudState.value = hud
+                val cost = GameCatalog.buildingStatsMap[pending]?.cost ?: Int.MAX_VALUE
+                if (!pending.isWall || hud.supplies < cost) {
+                    _pendingBuilding.value = null
+                    _touchMode.value = TouchMode.PAN
+                } else {
+                    simulation.updatePlacementGhost(pending, world.first, world.second, _placementYaw.value)
+                }
             } else {
                 simulation.updatePlacementGhost(pending, world.first, world.second, _placementYaw.value)
             }

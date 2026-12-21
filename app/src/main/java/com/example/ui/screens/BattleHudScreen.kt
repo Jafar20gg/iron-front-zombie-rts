@@ -201,30 +201,45 @@ fun BattleHudScreen(
                 ResourceChip(Icons.Default.Flag, "${hud.playerFlags}/${hud.totalFlags}", null, FriendlyEmerald)
             }
 
-            // Center compact timer + HQ health
+            // Center compact Wave + LTR timer + HQ / Boss health
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(SlateOliveSurfaceGlass)
-                    .border(1.dp, SlateOliveBorder, RoundedCornerShape(10.dp))
+                    .border(
+                        1.dp,
+                        if (hud.waveWarningActive || hud.bossAlive) EnemyCrimson else SlateOliveBorder,
+                        RoundedCornerShape(10.dp)
+                    )
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 MiniHqBar(FriendlyEmerald, hud.playerHqHpRatio)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = formatTime(hud.elapsedSeconds),
-                        fontFamily = ChakraPetchFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = TacticalAmber,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.testTag("hud_timer_text")
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "W${hud.waveNumber}/${hud.totalWaves}",
+                            fontFamily = ChakraPetchFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hud.bossAlive) Color(0xFF9BFF5A) else TextPrimary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = if (hud.waveActive) "${hud.zombiesAlive}☠" else formatTime(hud.waveTimer),
+                            fontFamily = ChakraPetchFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hud.waveWarningActive || hud.bossAlive) EnemyCrimson else TacticalAmber,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.testTag("hud_timer_text")
+                        )
+                    }
                 }
-                MiniHqBar(EnemyCrimson, hud.enemyHqHpRatio)
+                MiniHqBar(if (hud.bossAlive) Color(0xFF8EF04E) else EnemyCrimson, hud.enemyHqHpRatio)
             }
 
             // Right/End quick utility toggles
@@ -267,6 +282,30 @@ fun BattleHudScreen(
             }
         }
 
+        // ---- WAVE / BOSS WARNING BANNER ----
+        if ((hud.waveWarningActive || hud.hasNotification != null) && pendingBuilding == null && touchMode != TouchMode.AIRSTRIKE_TARGET) {
+            val isBossAlert = hud.bossAlive || hud.hasNotification?.startsWith("BOSS") == true || hud.waveNumber % 3 == 0 || hud.waveNumber == hud.totalWaves
+            Surface(
+                color = (if (isBossAlert) Color(0xDD4C1612) else Color(0xDD3D2810)),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.5.dp, if (isBossAlert) EnemyCrimson else TacticalAmber),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .safeDrawingPadding()
+                    .padding(top = 56.dp)
+                    .testTag("wave_warning_banner")
+            ) {
+                Text(
+                    text = GameStrings.waveWarning(hud.waveNumber, isBossAlert, lang),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isBossAlert) Color(0xFFFFD0CA) else TacticalAmber,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                )
+            }
+        }
+
         // ---- MODE / PLACEMENT / AIRSTRIKE BANNER ----
         if (pendingBuilding != null || touchMode == TouchMode.AIRSTRIKE_TARGET) {
             Row(
@@ -281,11 +320,23 @@ fun BattleHudScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = if (pendingBuilding != null) GameStrings.buildingName(pendingBuilding, lang) else GameStrings.modeLabel(TouchMode.AIRSTRIKE_TARGET, lang),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (pendingBuilding != null) TacticalAmber else EnemyCrimson
-                )
+                Column {
+                    Text(
+                        text = if (pendingBuilding != null) GameStrings.buildingName(pendingBuilding, lang) else GameStrings.modeLabel(TouchMode.AIRSTRIKE_TARGET, lang),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (pendingBuilding != null) TacticalAmber else EnemyCrimson,
+                        maxLines = 1
+                    )
+                    if (pendingBuilding?.isWall == true) {
+                        Text(
+                            text = GameStrings.snapHint(lang),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FriendlyEmerald,
+                            fontSize = 9.5.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
                 if (pendingBuilding != null) {
                     Surface(
                         color = SlateOliveElevated,
@@ -493,12 +544,20 @@ fun BattleHudScreen(
                         items(GameCatalog.buildableBuildings) { bt ->
                             val stats = GameCatalog.buildingStatsMap[bt]!!
                             val canAfford = hud.supplies >= stats.cost
+                            val badge = when (bt) {
+                                BuildingType.MINEFIELD -> "!"
+                                BuildingType.ARMORED_GATE -> "GATE"
+                                BuildingType.WATCHTOWER -> "RNG"
+                                BuildingType.CONCRETE_WALL, BuildingType.SANDBAG_BUNKER -> "DEF"
+                                BuildingType.BARRACKS -> "INF"
+                                else -> null
+                            }
                             DeckActionCard(
                                 title = GameStrings.buildingName(bt, lang),
                                 subtitle = "${stats.cost}",
-                                accent = if (pendingBuilding == bt) TacticalAmber else FriendlyEmerald,
+                                accent = if (pendingBuilding == bt) TacticalAmber else if (bt.isWall) Color(0xFF81C784) else FriendlyEmerald,
                                 enabled = canAfford,
-                                badge = if (bt == BuildingType.MINEFIELD) "!" else null,
+                                badge = badge,
                                 testTag = "build_${bt.name.lowercase()}",
                                 onClick = { onStartBuild(bt) }
                             )

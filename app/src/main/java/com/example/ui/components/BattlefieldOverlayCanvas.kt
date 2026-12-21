@@ -110,16 +110,22 @@ fun BattlefieldOverlayCanvas(
                     UnitType.KATYUSHA -> "K"
                     UnitType.COMMANDER -> "★"
                     UnitType.SPECIAL_HEAVY -> "H"
+                    UnitType.ZOMBIE_WALKER -> "W"
+                    UnitType.ZOMBIE_RUNNER -> "R"
+                    UnitType.ZOMBIE_BRUTE -> "B"
+                    UnitType.ZOMBIE_BOSS -> "☠"
                 }
-                drawCircle(Color(0xC8161D18), radius = 9.5f, center = Offset(sx, badgeY))
-                drawCircle(col, radius = 9.5f, center = Offset(sx, badgeY), style = Stroke(1.6f))
+                val isBoss = item.unitType == UnitType.ZOMBIE_BOSS
+                val ringRadius = if (isBoss) 13f else 9.5f
+                drawCircle(Color(0xC8161D18), radius = ringRadius, center = Offset(sx, badgeY))
+                drawCircle(if (isBoss) Color(0xFF8EF04E) else col, radius = ringRadius, center = Offset(sx, badgeY), style = Stroke(if (isBoss) 2.4f else 1.6f))
                 val measured = measurer.measure(
                     label,
                     TextStyle(
-                        color = if (item.unitType == UnitType.COMMANDER) TacticalAmber else Color(0xFFF2EFE6),
+                        color = if (item.unitType == UnitType.COMMANDER) TacticalAmber else if (isBoss) Color(0xFF9BFF5A) else Color(0xFFF2EFE6),
                         fontFamily = ChakraPetchFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 8.5.sp
+                        fontSize = if (isBoss) 11.sp else 8.5.sp
                     )
                 )
                 drawText(measured, topLeft = Offset(sx - measured.size.width * 0.5f, badgeY - measured.size.height * 0.5f))

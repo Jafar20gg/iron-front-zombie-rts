@@ -49,7 +49,7 @@ class RtsSimulation(
     private var playerNation: NationDef = GameCatalog.nationById(NationId.USA)
     private var enemyNation: NationDef = GameCatalog.nationById(NationId.GERMANY)
     private var difficulty: AiDifficulty = AiDifficulty.BALANCED
-    private var ai = AdaptiveAiController(difficulty)
+    private var waveController = ZombieWaveController(difficulty)
 
     var phase: GamePhase = GamePhase.LAUNCHER
         private set
@@ -274,8 +274,8 @@ class RtsSimulation(
         playerNation = GameCatalog.nationById(playerNationId)
         enemyNation = GameCatalog.nationById(GameCatalog.defaultEnemyFor(playerNationId, campaignId))
         difficulty = aiDifficulty
-        ai = AdaptiveAiController(difficulty)
-        ai.reset()
+        waveController = ZombieWaveController(difficulty)
+        waveController.reset()
 
         nextEntityId = 1
         simTime = 0f
@@ -311,47 +311,50 @@ class RtsSimulation(
             flags.add(SimFlag(id = i + 1, x = fp.first, z = fp.second, wavePhase = i * 1.4f))
         }
 
-        // Player starting base
+        // Player starting fortified base (with sample walls, gate, barracks & watchtower)
         val phq = terrain.playerHqPos
         spawnBuildingInternal(Team.PLAYER, BuildingType.HQ, phq.first, phq.second, 0.78f)
-        spawnBuildingInternal(Team.PLAYER, BuildingType.TANK_FACTORY, phq.first + 6.5f, phq.second - 2.5f, 0.78f)
-        spawnBuildingInternal(Team.PLAYER, BuildingType.SUPPLY_DEPOT, phq.first - 5.2f, phq.second + 4.8f, 0.78f)
-        spawnBuildingInternal(Team.PLAYER, BuildingType.MG_TURRET, phq.first + 9.2f, phq.second - 6.8f, 0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.TANK_FACTORY, phq.first + 8.5f, phq.second - 2.0f, 0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.BARRACKS, phq.first - 8.2f, phq.second - 3.5f, 0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.SUPPLY_DEPOT, phq.first - 6.0f, phq.second + 6.5f, 0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.MG_TURRET, phq.first + 11.8f, phq.second - 7.8f, 0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.WATCHTOWER, phq.first + 2.5f, phq.second - 11.8f, 0.78f)
+        // Starter defensive wall perimeter + armored gate facing NE highway
+        spawnBuildingInternal(Team.PLAYER, BuildingType.ARMORED_GATE, phq.first + 11.5f, phq.second - 11.5f, -0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.CONCRETE_WALL, phq.first + 8.4f, phq.second - 14.4f, -0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.CONCRETE_WALL, phq.first + 14.6f, phq.second - 8.4f, -0.78f)
+        spawnBuildingInternal(Team.PLAYER, BuildingType.SANDBAG_BUNKER, phq.first + 5.2f, phq.second - 16.5f, -0.78f)
 
         // Player starting battlegroup
-        spawnUnitInternal(Team.PLAYER, UnitType.MEDIUM_TANK, phq.first + 9f, phq.second - 1f)
-        spawnUnitInternal(Team.PLAYER, UnitType.LIGHT_TANK, phq.first + 6f, phq.second - 7f)
-        spawnUnitInternal(Team.PLAYER, UnitType.SCOUT_TRUCK, phq.first + 11f, phq.second - 4f)
-        spawnUnitInternal(Team.PLAYER, UnitType.INFANTRY_AT, phq.first + 3f, phq.second - 8f)
-        spawnUnitInternal(Team.PLAYER, UnitType.COMMANDER, phq.first + 7.5f, phq.second - 4.5f)
+        spawnUnitInternal(Team.PLAYER, UnitType.MEDIUM_TANK, phq.first + 11f, phq.second - 1.5f)
+        spawnUnitInternal(Team.PLAYER, UnitType.LIGHT_TANK, phq.first + 5.5f, phq.second - 8.5f)
+        spawnUnitInternal(Team.PLAYER, UnitType.SCOUT_TRUCK, phq.first + 15f, phq.second - 5.0f)
+        spawnUnitInternal(Team.PLAYER, UnitType.INFANTRY_AT, phq.first + 1.5f, phq.second - 8.5f)
+        spawnUnitInternal(Team.PLAYER, UnitType.INFANTRY_AT, phq.first - 3.5f, phq.second - 7.2f)
+        spawnUnitInternal(Team.PLAYER, UnitType.COMMANDER, phq.first + 7.5f, phq.second - 4.8f)
 
-        // Enemy starting base
-        val ehq = terrain.enemyHqPos
-        spawnBuildingInternal(Team.ENEMY, BuildingType.HQ, ehq.first, ehq.second, -2.35f)
-        spawnBuildingInternal(Team.ENEMY, BuildingType.TANK_FACTORY, ehq.first - 6.5f, ehq.second + 2.5f, -2.35f)
-        spawnBuildingInternal(Team.ENEMY, BuildingType.SUPPLY_DEPOT, ehq.first + 5.2f, ehq.second - 4.8f, -2.35f)
-        spawnBuildingInternal(Team.ENEMY, BuildingType.AT_TURRET, ehq.first - 9.4f, ehq.second + 6.4f, -2.35f)
+        // Give player generous starting supplies for custom base building
+        playerSupplies = 680f
 
-        // Enemy starting battlegroup
-        spawnUnitInternal(Team.ENEMY, UnitType.MEDIUM_TANK, ehq.first - 9f, ehq.second + 1f)
-        spawnUnitInternal(Team.ENEMY, UnitType.LIGHT_TANK, ehq.first - 6f, ehq.second + 7f)
-        spawnUnitInternal(Team.ENEMY, UnitType.INFANTRY_AT, ehq.first - 3f, ehq.second + 8f)
-        if (difficulty != AiDifficulty.BEGINNER) {
-            spawnUnitInternal(Team.ENEMY, UnitType.SCOUT_TRUCK, ehq.first - 10.5f, ehq.second + 4.5f)
+        // Seed a small distant zombie scouting pack for immediate action / launcher diorama
+        terrain.zombieSpawnPositions.take(3).forEachIndexed { idx, (zx, zz) ->
+            val count = if (startPlaying) 2 else 3
+            repeat(count) { k ->
+                val type = if (k == 0 && idx == 0) UnitType.ZOMBIE_RUNNER else UnitType.ZOMBIE_WALKER
+                val u = spawnUnitInternal(Team.ENEMY, type, zx + (k - 1) * 3.5f, zz + (idx - 1) * 2.5f)
+                if (u != null && !startPlaying) {
+                    u.targetX = phq.first + 28f
+                    u.targetZ = phq.second - 28f
+                }
+            }
         }
-        if (difficulty == AiDifficulty.HARDCORE) {
-            spawnUnitInternal(Team.ENEMY, UnitType.SPECIAL_HEAVY, ehq.first - 12f, ehq.second + 2.5f)
-        }
 
-        // Send a scenic preview skirmish pulse if on launcher
         if (!startPlaying) {
             phase = GamePhase.LAUNCHER
-            val center = flags.first()
-            units.filter { it.team == Team.PLAYER }.take(2).forEach {
-                it.targetX = center.x - 5f; it.targetZ = center.z + 5f
-            }
-            units.filter { it.team == Team.ENEMY }.take(2).forEach {
-                it.targetX = center.x + 5f; it.targetZ = center.z - 5f
+            val focusX = phq.first + 22f
+            val focusZ = phq.second - 22f
+            units.filter { it.team == Team.PLAYER }.take(3).forEach {
+                it.targetX = focusX - 4f; it.targetZ = focusZ + 4f
             }
         } else {
             phase = GamePhase.PLAYING
@@ -397,7 +400,7 @@ class RtsSimulation(
         updateEconomy(dt)
         updateFlags(dt)
         if (phase == GamePhase.PLAYING) {
-            ai.update(dt, this)
+            waveController.update(dt, this)
         }
         updateBuildings(dt)
         updateAurasAndHighGround()
@@ -409,11 +412,13 @@ class RtsSimulation(
         if (phase == GamePhase.PLAYING) {
             checkWinLoss()
         } else if (phase == GamePhase.LAUNCHER) {
-            // Keep launcher diorama alive forever
             val pAlive = units.count { it.team == Team.PLAYER }
             val eAlive = units.count { it.team == Team.ENEMY }
             if (pAlive < 2) spawnUnitInternal(Team.PLAYER, UnitType.MEDIUM_TANK, terrain.playerHqPos.first + 8f, terrain.playerHqPos.second - 4f)
-            if (eAlive < 2) spawnUnitInternal(Team.ENEMY, UnitType.MEDIUM_TANK, terrain.enemyHqPos.first - 8f, terrain.enemyHqPos.second + 4f)
+            if (eAlive < 3 && terrain.zombieSpawnPositions.isNotEmpty()) {
+                val sp = terrain.zombieSpawnPositions[0]
+                spawnUnitInternal(Team.ENEMY, UnitType.ZOMBIE_WALKER, sp.first, sp.second)
+            }
         }
     }
 
@@ -525,8 +530,8 @@ class RtsSimulation(
 
             b.recoil = (b.recoil - dt * 4.5f).coerceAtLeast(0f)
 
-            // Tank factory unit production queue
-            if (b.type == BuildingType.TANK_FACTORY && b.productionQueue.isNotEmpty()) {
+            // Factory & Barracks unit production queue
+            if ((b.type == BuildingType.TANK_FACTORY || b.type == BuildingType.BARRACKS) && b.productionQueue.isNotEmpty()) {
                 val speedMult = if (b.team == Team.PLAYER && specialCooldowns.supplyBoostActive > 0f) 1.75f else 1f
                 b.productionTimer += dt * speedMult
                 if (b.productionTimer >= b.currentBuildDuration) {
@@ -546,13 +551,13 @@ class RtsSimulation(
             // Hidden Minefield detonation check
             if (b.type == BuildingType.MINEFIELD) {
                 val triggerEnemy = units.firstOrNull {
-                    it.team != b.team && dist(it.x, it.z, b.x, b.z) < 2.3f
+                    it.team != b.team && dist(it.x, it.z, b.x, b.z) < 2.5f
                 }
                 if (triggerEnemy != null) {
                     val dmg = GameCatalog.buildingStatsMap[BuildingType.MINEFIELD]!!.damage
-                    applySplashDamage(b.x, b.z, 3.6f, dmg, b.team, 1.4f)
-                    spawnExplosion(b.x, terrain.heightAt(b.x, b.z) + 0.4f, b.z, 2.2f, true)
-                    addCrater(b.x, b.z, 2.6f)
+                    applySplashDamage(b.x, b.z, 4.4f, dmg, b.team, 1.4f)
+                    spawnExplosion(b.x, terrain.heightAt(b.x, b.z) + 0.4f, b.z, 2.4f, true)
+                    addCrater(b.x, b.z, 2.8f)
                     onSound(SoundEffect.EXPLOSION_BIG)
                     registerActionFocus(b.x, b.z, 0.85f)
                     pendingCameraShake = maxOf(pendingCameraShake, 0.5f)
@@ -561,7 +566,7 @@ class RtsSimulation(
                 }
             }
 
-            // Defensive turrets (MG & AT)
+            // Defensive turrets (MG, Heavy Cannon / AT, Watchtower)
             if (b.type.isTurret) {
                 val stats = GameCatalog.buildingStatsMap[b.type]!!
                 b.onHighGround = terrain.isHighGround(b.x, b.z)
@@ -570,28 +575,30 @@ class RtsSimulation(
                 val target = findClosestEnemyUnit(b.team, b.x, b.z, effRange)
                 if (target != null) {
                     val desired = atan2(target.z - b.z, target.x - b.x)
-                    b.turretYaw = rotateToward(b.turretYaw, desired, 4.5f * dt)
+                    b.turretYaw = rotateToward(b.turretYaw, desired, 5.2f * dt)
                     if (b.cooldownTimer <= 0f) {
                         b.cooldownTimer = stats.fireCooldown
                         b.recoil = 1f
                         val isAt = b.type == BuildingType.AT_TURRET
+                        val isWatchtower = b.type == BuildingType.WATCHTOWER
+                        val muzzleY = terrain.heightAt(b.x, b.z) + if (isWatchtower) 4.45f else 1.45f
                         val dmg = stats.damage * (if (b.team == Team.PLAYER) playerUpgrades.dmgMultiplier else enemyUpgrades.dmgMultiplier)
                         fireProjectile(
                             b.x + cos(b.turretYaw) * 1.4f,
-                            terrain.heightAt(b.x, b.z) + 1.45f,
+                            muzzleY,
                             b.z + sin(b.turretYaw) * 1.4f,
                             target.x,
                             terrain.heightAt(target.x, target.z) + 0.7f,
                             target.z,
-                            speed = if (isAt) 34f else 42f,
+                            speed = if (isAt) 34f else if (isWatchtower) 48f else 42f,
                             damage = dmg,
                             team = b.team,
-                            splash = if (isAt) 1.2f else 0f,
-                            antiTankBonus = if (isAt) 1.35f else 0.75f,
+                            splash = if (isAt) 1.5f else 0f,
+                            antiTankBonus = if (isAt) 1.4f else 0.9f,
                             isRocket = false,
                             isTracer = !isAt
                         )
-                        spawnMuzzleFlash(b.x + cos(b.turretYaw) * 1.7f, terrain.heightAt(b.x, b.z) + 1.45f, b.z + sin(b.turretYaw) * 1.7f)
+                        spawnMuzzleFlash(b.x + cos(b.turretYaw) * 1.7f, muzzleY, b.z + sin(b.turretYaw) * 1.7f, b.turretYaw, if (isAt) 2.2f else 1.4f)
                         onSound(if (isAt) SoundEffect.CANNON else SoundEffect.MG_BURST)
                     }
                 }
@@ -617,16 +624,20 @@ class RtsSimulation(
             if (u.hp <= 0f) {
                 if (u.team == Team.ENEMY) {
                     playerKills++
-                    val bounty = (GameCatalog.unitStatsMap[u.type]?.cost ?: 60) / 4
+                    val bounty = if (u.type == UnitType.ZOMBIE_BOSS) 160 else if (u.type == UnitType.ZOMBIE_BRUTE) 45 else 14
                     playerSupplies += bounty
                     addPopup(u.x, terrain.heightAt(u.x, u.z) + 2.4f, u.z, "+$bounty", 0xFFE5A93C)
                 } else {
                     playerLosses++
                 }
-                val big = u.type.isSpecialHeavy || u.type == UnitType.MEDIUM_TANK
-                spawnExplosion(u.x, terrain.heightAt(u.x, u.z) + 0.8f, u.z, if (big) 2.5f else 1.5f, big)
-                addCrater(u.x, u.z, if (big) 2.4f else 1.35f)
-                if (!u.type.isInfantry) {
+                val big = u.type.isSpecialHeavy || u.type == UnitType.MEDIUM_TANK || u.type == UnitType.ZOMBIE_BRUTE
+                spawnExplosion(u.x, terrain.heightAt(u.x, u.z) + 0.8f, u.z, if (big) 2.2f else 1.15f, big)
+                if (!u.type.isZombie) {
+                    addCrater(u.x, u.z, if (big) 2.4f else 1.35f)
+                } else if (u.type == UnitType.ZOMBIE_BOSS) {
+                    addCrater(u.x, u.z, 3.6f)
+                }
+                if (!u.type.isInfantry && !u.type.isZombie) {
                     if (wrecks.size >= 16) wrecks.removeFirst()
                     wrecks.addLast(
                         SimWreck(
@@ -652,9 +663,9 @@ class RtsSimulation(
             u.recoil = (u.recoil - dt * 3.8f).coerceAtLeast(0f)
             u.hitFlash = (u.hitFlash - dt * 5f).coerceAtLeast(0f)
 
-            // Damaged vehicle smoke trail
+            // Damaged vehicle smoke trail (non-zombie mechanical units)
             val hpRatio = u.hp / u.maxHp
-            if (hpRatio < 0.48f && !u.type.isInfantry) {
+            if (hpRatio < 0.48f && !u.type.isInfantry && !u.type.isZombie) {
                 u.smokeTimer -= dt
                 if (u.smokeTimer <= 0f) {
                     u.smokeTimer = if (hpRatio < 0.25f) 0.14f else 0.26f
@@ -667,19 +678,33 @@ class RtsSimulation(
                 }
             }
 
-            val effRange = u.range * (if (u.onHighGround) GameCatalog.HIGH_GROUND_RANGE_BONUS else 1f)
+            val effRange = u.range * (if (u.onHighGround && !u.type.isZombie) GameCatalog.HIGH_GROUND_RANGE_BONUS else 1f)
 
-            // Target acquisition
+            // Target acquisition (zombies prioritize weak walls/depots/nearby defenders then HQ)
             var targetUnit = u.targetUnitId?.let { tid -> units.firstOrNull { it.id == tid && it.team != u.team } }
             var targetBldg = u.targetBuildingId?.let { bid -> buildings.firstOrNull { it.id == bid && it.team != u.team && !it.type.isMine } }
 
             if (targetUnit == null) u.targetUnitId = null
             if (targetBldg == null) u.targetBuildingId = null
 
-            if (targetUnit == null && targetBldg == null) {
-                targetUnit = findClosestEnemyUnit(u.team, u.x, u.z, effRange + 6f)
+            if (u.type.isZombie) {
+                if (targetUnit == null && targetBldg == null) {
+                    val blockingWall = buildings.firstOrNull {
+                        it.team == Team.PLAYER && it.type.isWall && dist(u.x, u.z, it.x, it.z) < it.radius + u.radius + 3.8f
+                    }
+                    if (blockingWall != null) {
+                        targetBldg = blockingWall
+                    } else {
+                        targetUnit = findClosestEnemyUnit(u.team, u.x, u.z, 14f)
+                        if (targetUnit == null) {
+                            targetBldg = findSmartZombieBuildingTarget(u)
+                        }
+                    }
+                }
+            } else if (targetUnit == null && targetBldg == null) {
+                targetUnit = findClosestEnemyUnit(u.team, u.x, u.z, effRange + 8f)
                 if (targetUnit == null) {
-                    targetBldg = findClosestEnemyBuilding(u.team, u.x, u.z, effRange + 5f)
+                    targetBldg = findClosestEnemyBuilding(u.team, u.x, u.z, effRange + 6f)
                 }
             }
 
@@ -691,7 +716,7 @@ class RtsSimulation(
                 engageDist = dist(u.x, u.z, targetUnit.x, targetUnit.z)
             } else if (targetBldg != null) {
                 engageX = targetBldg.x; engageZ = targetBldg.z
-                engageDist = dist(u.x, u.z, targetBldg.x, targetBldg.z) - targetBldg.radius * 0.6f
+                engageDist = (dist(u.x, u.z, targetBldg.x, targetBldg.z) - targetBldg.radius * 0.72f).coerceAtLeast(0.1f)
             } else {
                 engageX = null; engageZ = null; engageDist = Float.MAX_VALUE
             }
@@ -699,7 +724,7 @@ class RtsSimulation(
             // Movement steering
             var moveGoalX = u.targetX
             var moveGoalZ = u.targetZ
-            if (moveGoalX == null && engageX != null && engageZ != null && engageDist > effRange * 0.92f) {
+            if (moveGoalX == null && engageX != null && engageZ != null && engageDist > effRange * 0.90f) {
                 moveGoalX = engageX
                 moveGoalZ = engageZ
             }
@@ -709,7 +734,7 @@ class RtsSimulation(
                 val dx = moveGoalX - u.x
                 val dz = moveGoalZ - u.z
                 val d = sqrt(dx * dx + dz * dz)
-                val stopDist = if (u.targetX != null) 1.3f else effRange * 0.85f
+                val stopDist = if (u.targetX != null) 1.5f else effRange * 0.85f
                 if (d > stopDist) {
                     val desiredYaw = atan2(dz, dx)
                     u.bodyYaw = rotateToward(u.bodyYaw, desiredYaw, u.turnSpeed * dt)
@@ -721,29 +746,40 @@ class RtsSimulation(
                         if (other.id == u.id) continue
                         val ox = u.x - other.x
                         val oz = u.z - other.z
-                        val minSep = u.radius + other.radius + 0.35f
+                        val minSep = u.radius + other.radius + 0.3f
                         val dSq = ox * ox + oz * oz
                         if (dSq in 0.001f..(minSep * minSep)) {
                             val od = sqrt(dSq)
                             val push = (minSep - od) / minSep
-                            sepX += (ox / od) * push * 2.2f
-                            sepZ += (oz / od) * push * 2.2f
+                            sepX += (ox / od) * push * 2.4f
+                            sepZ += (oz / od) * push * 2.4f
                         }
                     }
 
                     val stepX = (cos(u.bodyYaw) * u.moveSpeed + sepX) * dt
                     val stepZ = (sin(u.bodyYaw) * u.moveSpeed + sepZ) * dt
-                    val nx = (u.x + stepX).coerceIn(-terrain.halfSize + 2.5f, terrain.halfSize - 2.5f)
-                    val nz = (u.z + stepZ).coerceIn(-terrain.halfSize + 2.5f, terrain.halfSize - 2.5f)
-                    if (terrain.isPassable(nx, nz)) {
-                        u.x = nx; u.z = nz
-                        moving = true
-                    } else if (terrain.isPassable(nx, u.z)) {
-                        u.x = nx
-                        moving = true
-                    } else if (terrain.isPassable(u.x, nz)) {
-                        u.z = nz
-                        moving = true
+                    val nx = (u.x + stepX).coerceIn(-terrain.halfSize + 3f, terrain.halfSize - 3f)
+                    val nz = (u.z + stepZ).coerceIn(-terrain.halfSize + 3f, terrain.halfSize - 3f)
+
+                    // Check wall/gate collision (friendly units pass freely through ARMORED_GATE!)
+                    val blockedByWall = isBlockedByFortification(u.team, nx, nz, u.radius)
+                    if (!blockedByWall) {
+                        if (terrain.isPassable(nx, nz)) {
+                            u.x = nx; u.z = nz
+                            moving = true
+                        } else if (terrain.isPassable(nx, u.z)) {
+                            u.x = nx
+                            moving = true
+                        } else if (terrain.isPassable(u.x, nz)) {
+                            u.z = nz
+                            moving = true
+                        }
+                    } else if (u.type.isZombie) {
+                        // Zombie stops at wall/gate and claws it immediately
+                        val wall = buildings.firstOrNull {
+                            it.team == Team.PLAYER && it.type.isWall && dist(nx, nz, it.x, it.z) < it.radius + u.radius + 0.9f
+                        }
+                        if (wall != null) u.targetBuildingId = wall.id
                     }
                 } else if (u.targetX != null && d <= stopDist) {
                     u.targetX = null
@@ -751,74 +787,93 @@ class RtsSimulation(
                 }
             }
 
-            if (moving && !u.type.isInfantry) {
+            if (moving && !u.type.isInfantry && !u.type.isZombie) {
                 u.treadPhase += dt * u.moveSpeed * 1.4f
                 u.treadDecalTimer -= dt
                 if (u.treadDecalTimer <= 0f) {
-                    u.treadDecalTimer = 0.42f
+                    u.treadDecalTimer = 0.48f
                     addTreadDecal(u.x, u.z, u.bodyYaw, u.radius * 0.9f)
                 }
                 u.dustTimer -= dt
                 if (u.dustTimer <= 0f) {
-                    u.dustTimer = if (u.type.isInfantry) 0.34f else 0.18f
+                    u.dustTimer = 0.22f
                     val backX = u.x - cos(u.bodyYaw) * u.radius * 0.80f
                     val backZ = u.z - sin(u.bodyYaw) * u.radius * 0.80f
-                    val dy = terrain.heightAt(backX, backZ) + (if (u.type.isInfantry) 0.08f else 0.16f)
-                    val pSize = if (u.type.isInfantry) 0.28f else 0.62f * u.scale
+                    val dy = terrain.heightAt(backX, backZ) + 0.16f
+                    val pSize = 0.62f * u.scale
                     spawnParticle(
                         backX + (rng.nextFloat() - 0.5f) * 0.35f, dy, backZ + (rng.nextFloat() - 0.5f) * 0.35f,
-                        (rng.nextFloat() - 0.5f) * 0.85f, if (u.type.isInfantry) 0.35f else 0.82f, (rng.nextFloat() - 0.5f) * 0.85f,
+                        (rng.nextFloat() - 0.5f) * 0.85f, 0.82f, (rng.nextFloat() - 0.5f) * 0.85f,
                         size = pSize, grow = pSize * 2.1f, r = 0.62f, g = 0.54f, b = 0.39f, life = 0.78f, kind = 3
                     )
                 }
             }
 
-            // Turret rotation & firing
+            // Combat: Zombie melee vs. Player ranged turret fire
             if (engageX != null && engageZ != null && engageDist <= effRange) {
                 val desiredTurret = atan2(engageZ - u.z, engageX - u.x)
-                u.turretYaw = rotateToward(u.turretYaw, desiredTurret, (u.turnSpeed * 1.9f) * dt)
+                u.turretYaw = rotateToward(u.turretYaw, desiredTurret, (u.turnSpeed * 2.1f) * dt)
                 val angleDiff = abs(angleDelta(u.turretYaw, desiredTurret))
-                if (u.cooldownTimer <= 0f && angleDiff < 0.35f) {
+                if (u.cooldownTimer <= 0f && angleDiff < (if (u.type.isZombie) 0.9f else 0.35f)) {
                     u.cooldownTimer = u.fireCooldown
                     u.recoil = 1f
-                    val auraMult = if (u.hasAura) GameCatalog.COMMANDER_DMG_BUFF else 1f
-                    val dmg = u.damage * auraMult
-                    val atBonus = GameCatalog.unitStatsMap[u.type]?.antiTankBonus ?: 1f
-                    val uy = terrain.heightAt(u.x, u.z) + (if (u.type.isInfantry) 0.9f else 1.25f * u.scale)
-                    val mx = u.x + cos(u.turretYaw) * (1.25f * u.scale)
-                    val mz = u.z + sin(u.turretYaw) * (1.25f * u.scale)
-                    val tzY = terrain.heightAt(engageX, engageZ) + 0.65f
+                    if (u.type.isZombie) {
+                        // Direct melee strike
+                        val dmg = u.damage
+                        if (targetUnit != null) {
+                            applyDamageToUnit(targetUnit, dmg, GameCatalog.unitStatsMap[u.type]?.antiTankBonus ?: 1f)
+                        } else if (targetBldg != null) {
+                            applyDamageToBuilding(targetBldg, dmg)
+                        }
+                        if (u.type == UnitType.ZOMBIE_BOSS) {
+                            applySplashDamage(engageX, engageZ, 3.2f, dmg * 0.45f, Team.ENEMY, 1.2f)
+                            pendingCameraShake = maxOf(pendingCameraShake, 0.32f)
+                        }
+                        spawnParticle(
+                            engageX, terrain.heightAt(engageX, engageZ) + 0.9f, engageZ,
+                            (rng.nextFloat() - 0.5f) * 2.2f, 1.8f, (rng.nextFloat() - 0.5f) * 2.2f,
+                            size = if (u.type == UnitType.ZOMBIE_BOSS) 1.3f else 0.62f, grow = 1.6f,
+                            r = 0.65f, g = 0.95f, b = 0.25f, life = 0.32f, kind = 1
+                        )
+                    } else {
+                        val auraMult = if (u.hasAura) GameCatalog.COMMANDER_DMG_BUFF else 1f
+                        val dmg = u.damage * auraMult
+                        val atBonus = GameCatalog.unitStatsMap[u.type]?.antiTankBonus ?: 1f
+                        val uy = terrain.heightAt(u.x, u.z) + (if (u.type.isInfantry) 0.9f else 1.25f * u.scale)
+                        val mx = u.x + cos(u.turretYaw) * (1.25f * u.scale)
+                        val mz = u.z + sin(u.turretYaw) * (1.25f * u.scale)
+                        val tzY = terrain.heightAt(engageX, engageZ) + 0.65f
 
-                    if (u.type.isArtillery || u.barrelStyle == 2) {
-                        // Katyusha fires salvo of 3 rockets
-                        repeat(3) { k ->
-                            val spreadX = (rng.nextFloat() - 0.5f) * 3.8f
-                            val spreadZ = (rng.nextFloat() - 0.5f) * 3.8f
+                        if (u.type.isArtillery || u.barrelStyle == 2) {
+                            repeat(3) { k ->
+                                val spreadX = (rng.nextFloat() - 0.5f) * 3.8f
+                                val spreadZ = (rng.nextFloat() - 0.5f) * 3.8f
+                                fireProjectile(
+                                    mx, uy + 0.4f, mz, engageX + spreadX, tzY, engageZ + spreadZ,
+                                    speed = 22f + k * 1.4f, damage = dmg * 0.55f, team = u.team,
+                                    splash = u.splashRadius, antiTankBonus = 1.0f,
+                                    isRocket = true, isTracer = false
+                                )
+                            }
+                            onSound(SoundEffect.ROCKET_WHOOSH)
+                        } else {
+                            val isMg = u.type.isScout
                             fireProjectile(
-                                mx, uy + 0.4f, mz, engageX + spreadX, tzY, engageZ + spreadZ,
-                                speed = 22f + k * 1.4f, damage = dmg * 0.55f, team = u.team,
-                                splash = u.splashRadius, antiTankBonus = 1.0f,
-                                isRocket = true, isTracer = false
+                                mx, uy, mz, engageX, tzY, engageZ,
+                                speed = if (isMg) 42f else 32f,
+                                damage = dmg, team = u.team,
+                                splash = u.splashRadius, antiTankBonus = atBonus,
+                                isRocket = false, isTracer = isMg
+                            )
+                            spawnMuzzleFlash(mx, uy, mz, u.turretYaw, if (u.type.isSpecialHeavy) 2.8f else if (isMg) 1.15f else 2.1f)
+                            onSound(
+                                when {
+                                    u.type.isSpecialHeavy -> SoundEffect.HEAVY_CANNON
+                                    isMg -> SoundEffect.MG_BURST
+                                    else -> SoundEffect.CANNON
+                                }
                             )
                         }
-                        onSound(SoundEffect.ROCKET_WHOOSH)
-                    } else {
-                        val isMg = u.type.isScout
-                        fireProjectile(
-                            mx, uy, mz, engageX, tzY, engageZ,
-                            speed = if (isMg) 42f else 32f,
-                            damage = dmg, team = u.team,
-                            splash = u.splashRadius, antiTankBonus = atBonus,
-                            isRocket = false, isTracer = isMg
-                        )
-                        spawnMuzzleFlash(mx, uy, mz, u.turretYaw, if (u.type.isSpecialHeavy) 2.8f else if (isMg) 1.15f else 2.1f)
-                        onSound(
-                            when {
-                                u.type.isSpecialHeavy -> SoundEffect.HEAVY_CANNON
-                                isMg -> SoundEffect.MG_BURST
-                                else -> SoundEffect.CANNON
-                            }
-                        )
                     }
                 }
             } else {
@@ -1124,13 +1179,12 @@ class RtsSimulation(
 
     private fun checkWinLoss() {
         val playerHqAlive = buildings.any { it.team == Team.PLAYER && it.type == BuildingType.HQ }
-        val enemyHqAlive = buildings.any { it.team == Team.ENEMY && it.type == BuildingType.HQ }
-        if (!enemyHqAlive) {
-            phase = GamePhase.VICTORY
-            onSound(SoundEffect.VICTORY)
-        } else if (!playerHqAlive) {
+        if (!playerHqAlive) {
             phase = GamePhase.DEFEAT
             onSound(SoundEffect.DEFEAT)
+        } else if (waveController.allWavesCleared) {
+            phase = GamePhase.VICTORY
+            onSound(SoundEffect.VICTORY)
         }
     }
 
@@ -1144,13 +1198,23 @@ class RtsSimulation(
         val nation = if (team == Team.PLAYER) playerNation else enemyNation
         val upg = if (team == Team.PLAYER) playerUpgrades else enemyUpgrades
         val base = GameCatalog.unitStatsMap[type] ?: return null
-        val diffHp = if (team == Team.ENEMY) difficulty.hpMult else 1f
-        val specialHp = if (type.isSpecialHeavy) nation.specialHpBonus else 1f
-        val specialDmg = if (type.isSpecialHeavy) nation.specialDmgBonus else 1f
-        val sx = x.coerceIn(-terrain.halfSize + 3f, terrain.halfSize - 3f)
-        val sz = z.coerceIn(-terrain.halfSize + 3f, terrain.halfSize - 3f)
+        val waveScale = if (type.isZombie) 1f + (waveController.waveNumber - 1) * 0.08f else 1f
+        val diffHp = if (team == Team.ENEMY) difficulty.hpMult * waveScale else 1f
+        val specialHp = if (type.isSpecialHeavy && !type.isZombie) nation.specialHpBonus else 1f
+        val specialDmg = if (type.isSpecialHeavy && !type.isZombie) nation.specialDmgBonus else 1f
+        val sx = x.coerceIn(-terrain.halfSize + 4f, terrain.halfSize - 4f)
+        val sz = z.coerceIn(-terrain.halfSize + 4f, terrain.halfSize - 4f)
         val yaw = if (team == Team.PLAYER) -0.78f else 2.35f
-        val maxHp = base.maxHp * nation.armorMult * upg.hpMultiplier * diffHp * specialHp
+        val maxHp = base.maxHp * (if (type.isZombie) 1f else nation.armorMult * upg.hpMultiplier) * diffHp * specialHp
+        val scale = when {
+            type == UnitType.ZOMBIE_BOSS -> 2.15f
+            type == UnitType.ZOMBIE_BRUTE -> 1.48f
+            type == UnitType.ZOMBIE_RUNNER -> 0.92f
+            type == UnitType.ZOMBIE_WALKER -> 0.98f
+            type.isSpecialHeavy -> nation.specialScale
+            type.isInfantry -> 0.72f
+            else -> 1.0f
+        }
         return SimUnit(
             id = nextEntityId++,
             team = team,
@@ -1162,15 +1226,15 @@ class RtsSimulation(
             turretYaw = yaw,
             hp = maxHp,
             maxHp = maxHp,
-            damage = base.damage * nation.dmgMult * upg.dmgMultiplier * specialDmg,
-            range = base.range * nation.rangeMult * upg.rangeMultiplier,
-            moveSpeed = base.moveSpeed * nation.speedMult * upg.speedMultiplier,
+            damage = base.damage * (if (type.isZombie) waveScale else nation.dmgMult * upg.dmgMultiplier) * specialDmg,
+            range = base.range * (if (type.isZombie) 1f else nation.rangeMult * upg.rangeMultiplier),
+            moveSpeed = base.moveSpeed * (if (type.isZombie) 1f else nation.speedMult * upg.speedMultiplier),
             turnSpeed = base.turnSpeed,
             fireCooldown = base.fireCooldown,
             radius = base.radius,
-            splashRadius = base.splashRadius * nation.splashMult,
-            scale = if (type.isSpecialHeavy) nation.specialScale else if (type.isInfantry) 0.72f else 1.0f,
-            barrelStyle = if (type.isSpecialHeavy) nation.barrelStyle else if (type.isArtillery) 2 else 0
+            splashRadius = base.splashRadius * (if (type.isZombie) 1f else nation.splashMult),
+            scale = scale,
+            barrelStyle = if (type.isSpecialHeavy && !type.isZombie) nation.barrelStyle else if (type.isArtillery) 2 else 0
         )
     }
 
@@ -1218,22 +1282,27 @@ class RtsSimulation(
 
     @Synchronized
     fun queueUnit(type: UnitType): Boolean {
-        if (phase != GamePhase.PLAYING) return false
+        if (phase != GamePhase.PLAYING || type.isZombie) return false
         val stats = GameCatalog.unitStatsMap[type] ?: return false
         if (playerSupplies < stats.cost) return false
-        val factories = buildings.filter { it.team == Team.PLAYER && it.type == BuildingType.TANK_FACTORY }
-        if (factories.isEmpty()) return false
+        val producers = if (type.isInfantry) {
+            buildings.filter { it.team == Team.PLAYER && (it.type == BuildingType.BARRACKS || it.type == BuildingType.TANK_FACTORY) }
+        } else {
+            buildings.filter { it.team == Team.PLAYER && it.type == BuildingType.TANK_FACTORY }
+        }
+        if (producers.isEmpty()) return false
         val maxCap = buildings.filter { it.team == Team.PLAYER }
-            .sumOf { GameCatalog.buildingStatsMap[it.type]?.supplyCapBonus ?: 0 }.coerceAtLeast(18)
-        val currentTotal = units.count { it.team == Team.PLAYER } + factories.sumOf { it.productionQueue.size }
+            .sumOf { GameCatalog.buildingStatsMap[it.type]?.supplyCapBonus ?: 0 }.coerceAtLeast(24)
+        val allProducers = buildings.filter { it.team == Team.PLAYER && (it.type == BuildingType.BARRACKS || it.type == BuildingType.TANK_FACTORY) }
+        val currentTotal = units.count { it.team == Team.PLAYER } + allProducers.sumOf { it.productionQueue.size }
         if (currentTotal >= maxCap) return false
 
-        val bestFactory = factories.minBy { it.productionQueue.size }
+        val bestProducer = producers.minBy { it.productionQueue.size }
         playerSupplies -= stats.cost
-        bestFactory.productionQueue.add(type)
-        if (bestFactory.productionQueue.size == 1) {
-            bestFactory.productionTimer = 0f
-            bestFactory.currentBuildDuration = stats.buildTime
+        bestProducer.productionQueue.add(type)
+        if (bestProducer.productionQueue.size == 1) {
+            bestProducer.productionTimer = 0f
+            bestProducer.currentBuildDuration = stats.buildTime
         }
         onSound(SoundEffect.UI_CLICK)
         return true
@@ -1251,6 +1320,26 @@ class RtsSimulation(
         return true
     }
 
+    fun snapPlacement(type: BuildingType, worldX: Float, worldZ: Float, yaw: Float): Triple<Float, Float, Float> {
+        if (!type.isWall) return Triple(worldX, worldZ, yaw)
+        val spacing = if (type == BuildingType.ARMORED_GATE) 4.4f else 4.1f
+        // Snap cleanly to the nearest existing wall/gate endpoint along its axis
+        val nearest = buildings.filter { it.team == Team.PLAYER && it.type.isWall }
+            .minByOrNull { dist(it.x, it.z, worldX, worldZ) }
+        if (nearest != null && dist(nearest.x, nearest.z, worldX, worldZ) <= 6.8f) {
+            val dx = cos(nearest.yaw)
+            val dz = sin(nearest.yaw)
+            val side = if ((worldX - nearest.x) * dx + (worldZ - nearest.z) * dz >= 0f) 1f else -1f
+            val sx = nearest.x + dx * side * spacing
+            val sz = nearest.z + dz * side * spacing
+            return Triple(sx, sz, nearest.yaw)
+        }
+        // Fallback: subtle 2.0f tactical grid snap
+        val gx = kotlin.math.round(worldX / 2f) * 2f
+        val gz = kotlin.math.round(worldZ / 2f) * 2f
+        return Triple(gx, gz, yaw)
+    }
+
     @Synchronized
     fun updatePlacementGhost(type: BuildingType?, worldX: Float, worldZ: Float, yaw: Float) {
         if (type == null) {
@@ -1258,8 +1347,9 @@ class RtsSimulation(
             return
         }
         val stats = GameCatalog.buildingStatsMap[type] ?: return
-        val valid = isValidBuildingPlacement(Team.PLAYER, type, worldX, worldZ, stats.radius)
-        activeGhost = PlacementGhost(type, worldX, terrain.heightAt(worldX, worldZ), worldZ, yaw, stats.radius, valid)
+        val (sx, sz, syaw) = snapPlacement(type, worldX, worldZ, yaw)
+        val valid = isValidBuildingPlacement(Team.PLAYER, type, sx, sz, stats.radius)
+        activeGhost = PlacementGhost(type, sx, terrain.heightAt(sx, sz), sz, syaw, stats.radius, valid)
     }
 
     @Synchronized
@@ -1267,25 +1357,27 @@ class RtsSimulation(
         if (phase != GamePhase.PLAYING) return false
         val stats = GameCatalog.buildingStatsMap[type] ?: return false
         if (playerSupplies < stats.cost) return false
-        if (!isValidBuildingPlacement(Team.PLAYER, type, worldX, worldZ, stats.radius)) return false
+        val (sx, sz, syaw) = snapPlacement(type, worldX, worldZ, yaw)
+        if (!isValidBuildingPlacement(Team.PLAYER, type, sx, sz, stats.radius)) return false
         playerSupplies -= stats.cost
-        spawnBuildingInternal(Team.PLAYER, type, worldX, worldZ, yaw)
+        spawnBuildingInternal(Team.PLAYER, type, sx, sz, syaw)
         activeGhost = null
         onSound(SoundEffect.BUILD_PLACE)
         return true
     }
 
     private fun isValidBuildingPlacement(team: Team, type: BuildingType, x: Float, z: Float, radius: Float): Boolean {
-        if (abs(x) > terrain.halfSize - radius - 2f || abs(z) > terrain.halfSize - radius - 2f) return false
+        if (abs(x) > terrain.halfSize - radius - 4f || abs(z) > terrain.halfSize - radius - 4f) return false
         if (terrain.isWater(x, z) || terrain.isBridge(x, z)) return false
-        if (buildings.any { dist(it.x, it.z, x, z) < it.radius + radius + 1.0f }) return false
+        val minSpacing = if (type.isWall) 0.12f else 0.75f
+        if (buildings.any {
+                val bothWalls = type.isWall && it.type.isWall
+                val gap = if (bothWalls) 3.4f else it.radius + radius + minSpacing
+                dist(it.x, it.z, x, z) < gap
+            }
+        ) return false
         if (flags.any { dist(it.x, it.z, x, z) < 5.5f }) return false
-        // Mines can be placed anywhere forward; other structures must be within friendly territory or HQ range
-        if (!type.isMine) {
-            val nearFriendly = buildings.any { it.team == team && dist(it.x, it.z, x, z) < 26f } ||
-                units.any { it.team == team && dist(it.x, it.z, x, z) < 16f }
-            if (!nearFriendly) return false
-        }
+        if (terrain.zombieSpawnPositions.any { dist(it.first, it.second, x, z) < 16f }) return false
         return true
     }
 
@@ -1486,97 +1578,85 @@ class RtsSimulation(
         onSound(SoundEffect.ORDER_MOVE)
     }
 
-    // ---- AI Hooks ----
+    // ---- Zombie Wave & Smart Targeting Hooks ----
 
-    fun getPlayerUnitComposition(): Map<UnitType, Int> {
-        val map = mutableMapOf<UnitType, Int>()
-        units.filter { it.team == Team.PLAYER }.forEach {
-            map[it.type] = (map[it.type] ?: 0) + 1
+    fun countAliveZombies(): Int = units.count { it.team == Team.ENEMY && it.type.isZombie }
+
+    private fun isBlockedByFortification(team: Team, x: Float, z: Float, unitRadius: Float): Boolean {
+        for (b in buildings) {
+            if (!b.type.isWall) continue
+            // Friendly units walk freely through Armored Gates!
+            if (b.type.isGate && b.team == team) continue
+            val d = dist(x, z, b.x, b.z)
+            if (d < b.radius * 0.72f + unitRadius * 0.65f) return true
         }
-        return map
+        return false
     }
 
-    fun countEnemyBuildings(type: BuildingType): Int =
-        buildings.count { it.team == Team.ENEMY && it.type == type }
-
-    fun tryAiTrainUnit(type: UnitType) {
-        val stats = GameCatalog.unitStatsMap[type] ?: return
-        if (enemySupplies < stats.cost) return
-        val factories = buildings.filter { it.team == Team.ENEMY && it.type == BuildingType.TANK_FACTORY }
-        if (factories.isEmpty()) return
-        val enemyTotal = units.count { it.team == Team.ENEMY } + factories.sumOf { it.productionQueue.size }
-        val maxCap = when (difficulty) {
-            AiDifficulty.BEGINNER -> 14
-            AiDifficulty.BALANCED -> 22
-            AiDifficulty.HARDCORE -> 30
+    private fun findSmartZombieBuildingTarget(u: SimUnit): SimBuilding? {
+        val playerBldgs = buildings.filter { it.team == Team.PLAYER && !it.type.isMine }
+        if (playerBldgs.isEmpty()) return null
+        // Runners prefer exposed supply depots and rear structures
+        if (u.type == UnitType.ZOMBIE_RUNNER) {
+            val depot = playerBldgs.filter { it.type == BuildingType.SUPPLY_DEPOT }
+                .minByOrNull { dist(u.x, u.z, it.x, it.z) }
+            if (depot != null) return depot
         }
-        if (enemyTotal >= maxCap) return
-        val best = factories.minBy { it.productionQueue.size }
-        enemySupplies -= stats.cost
-        best.productionQueue.add(type)
-        if (best.productionQueue.size == 1) {
-            best.productionTimer = 0f
-            best.currentBuildDuration = stats.buildTime
-        }
+        // Brutes & Walkers break nearby weak walls/barricades blocking their lane, or rush turrets/HQ
+        val weakWall = playerBldgs.filter { it.type.isWall && dist(u.x, u.z, it.x, it.z) < 28f }
+            .minByOrNull { dist(u.x, u.z, it.x, it.z) + (it.hp / it.maxHp) * 6f }
+        if (weakWall != null) return weakWall
+        return playerBldgs.minByOrNull { dist(u.x, u.z, it.x, it.z) }
     }
 
-    fun tryAiBuild(type: BuildingType) {
-        val stats = GameCatalog.buildingStatsMap[type] ?: return
-        if (enemySupplies < stats.cost) return
-        val ehq = terrain.enemyHqPos
-        repeat(16) {
-            val ang = rng.nextFloat() * PI.toFloat() * 2f
-            val dist = if (type.isTurret || type.isMine) 11f + rng.nextFloat() * 10f else 7f + rng.nextFloat() * 7f
-            val x = ehq.first + cos(ang) * dist
-            val z = ehq.second + sin(ang) * dist
-            if (isValidBuildingPlacement(Team.ENEMY, type, x, z, stats.radius)) {
-                enemySupplies -= stats.cost
-                spawnBuildingInternal(Team.ENEMY, type, x, z, 2.35f)
-                return
-            }
-        }
-    }
-
-    fun tryAiUpgrade() {
-        val order = listOf(UpgradeType.ARMOR, UpgradeType.FIREPOWER, UpgradeType.OPTICS, UpgradeType.ENGINE)
-        for (u in order) {
-            val cost = enemyUpgrades.costOf(u)
-            if (cost > 0 && enemySupplies >= cost + 160f) {
-                enemySupplies -= cost
-                enemyUpgrades = enemyUpgrades.upgrade(u)
-                applyUpgradesToTeam(Team.ENEMY)
-                return
-            }
-        }
-    }
-
-    fun issueAiWaveOrders(mode: AiAdaptationMode) {
-        val idle = units.filter { it.team == Team.ENEMY }
-        if (idle.isEmpty()) return
-        val targetFlag = flags.firstOrNull { it.owner != Team.ENEMY }
+    fun spawnZombieFromSector(type: UnitType, sectorIdx: Int) {
+        val spawns = terrain.zombieSpawnPositions
+        if (spawns.isEmpty()) return
+        val (bx, bz) = spawns[sectorIdx.coerceIn(0, spawns.lastIndex)]
+        val sx = bx + (rng.nextFloat() - 0.5f) * 14f
+        val sz = bz + (rng.nextFloat() - 0.5f) * 14f
+        val u = spawnUnitInternal(Team.ENEMY, type, sx, sz) ?: return
         val phq = terrain.playerHqPos
-        idle.forEachIndexed { idx, u ->
-            if (idx % 3 == 0 && targetFlag != null) {
-                u.targetX = targetFlag.x + (rng.nextFloat() - 0.5f) * 5f
-                u.targetZ = targetFlag.z + (rng.nextFloat() - 0.5f) * 5f
-            } else if (idle.size >= 4 || mode == AiAdaptationMode.SKIRMISH_FLANK) {
-                val flankOffset = if (mode == AiAdaptationMode.SKIRMISH_FLANK) 14f else 6f
-                u.targetX = phq.first + (rng.nextFloat() - 0.5f) * flankOffset
-                u.targetZ = phq.second + (rng.nextFloat() - 0.5f) * flankOffset
-            } else if (targetFlag != null) {
-                u.targetX = targetFlag.x
-                u.targetZ = targetFlag.z
+        if (type == UnitType.ZOMBIE_RUNNER) {
+            // Fast flankers curve toward exposed sides
+            val side = if (rng.nextBoolean()) 1f else -1f
+            u.targetX = phq.first + side * (16f + rng.nextFloat() * 14f)
+            u.targetZ = phq.second - side * (10f + rng.nextFloat() * 12f)
+        } else {
+            u.targetX = phq.first + (rng.nextFloat() - 0.5f) * 12f
+            u.targetZ = phq.second + (rng.nextFloat() - 0.5f) * 12f
+        }
+    }
+
+    fun refreshZombieTargeting() {
+        val phq = terrain.playerHqPos
+        for (u in units) {
+            if (!u.type.isZombie) continue
+            if (u.targetUnitId == null && u.targetBuildingId == null) {
+                val tgt = findSmartZombieBuildingTarget(u)
+                if (tgt != null) {
+                    u.targetX = tgt.x
+                    u.targetZ = tgt.z
+                } else {
+                    u.targetX = phq.first
+                    u.targetZ = phq.second
+                }
             }
         }
     }
 
-    fun tryAiAirstrike(): Boolean {
-        val pUnits = units.filter { it.team == Team.PLAYER }
-        if (pUnits.size < 4 || enemySupplies < 280f) return false
-        val target = pUnits[rng.nextInt(pUnits.size)]
-        enemySupplies -= 220f
-        launchAirstrike(Team.ENEMY, target.x, target.z)
-        return true
+    fun onWaveStarted(wave: Int, hasBoss: Boolean) {
+        notificationText = if (hasBoss) "BOSS_WAVE_$wave" else "WAVE_$wave"
+        notificationTimer = 4.5f
+        pendingCameraShake = maxOf(pendingCameraShake, if (hasBoss) 0.55f else 0.25f)
+        onSound(if (hasBoss) SoundEffect.EXPLOSION_BIG else SoundEffect.FLAG_CAPTURE)
+    }
+
+    fun awardWaveClearBonus(wave: Int, amount: Int) {
+        playerSupplies += amount.toFloat()
+        val phq = terrain.playerHqPos
+        addPopup(phq.first, terrain.heightAt(phq.first, phq.second) + 5.0f, phq.second, "+$amount", 0xFF56B870)
+        onSound(SoundEffect.UPGRADE_DONE)
     }
 
     // ---- Snapshot Export ----
@@ -1648,11 +1728,11 @@ class RtsSimulation(
     fun buildHudSnapshot(): HudSnapshot {
         val selectedUnits = units.filter { it.team == Team.PLAYER && it.selected }
         val selectedBuildings = buildings.filter { it.team == Team.PLAYER && it.selected }
-        val factories = buildings.filter { it.team == Team.PLAYER && it.type == BuildingType.TANK_FACTORY }
+        val factories = buildings.filter { it.team == Team.PLAYER && (it.type == BuildingType.TANK_FACTORY || it.type == BuildingType.BARRACKS) }
         val pHq = buildings.firstOrNull { it.team == Team.PLAYER && it.type == BuildingType.HQ }
-        val eHq = buildings.firstOrNull { it.team == Team.ENEMY && it.type == BuildingType.HQ }
+        val activeBoss = units.firstOrNull { it.type == UnitType.ZOMBIE_BOSS }
         val maxCap = buildings.filter { it.team == Team.PLAYER }
-            .sumOf { GameCatalog.buildingStatsMap[it.type]?.supplyCapBonus ?: 0 }.coerceAtLeast(18)
+            .sumOf { GameCatalog.buildingStatsMap[it.type]?.supplyCapBonus ?: 0 }.coerceAtLeast(24)
 
         val avgHp = if (selectedUnits.isNotEmpty()) {
             selectedUnits.map { it.hp / it.maxHp }.average().toFloat()
@@ -1660,13 +1740,20 @@ class RtsSimulation(
             selectedBuildings.map { it.hp / it.maxHp }.average().toFloat()
         } else 0f
 
+        val zombieCount = countAliveZombies()
+        val enemyRatio = if (activeBoss != null) {
+            (activeBoss.hp / activeBoss.maxHp).coerceIn(0f, 1f)
+        } else {
+            (1f - (waveController.waveNumber - 1).toFloat() / waveController.totalWaves.toFloat()).coerceIn(0f, 1f)
+        }
+
         return HudSnapshot(
             phase = phase,
             supplies = playerSupplies.toInt(),
             incomePerSec = computeIncomePerSec(Team.PLAYER),
             playerUnitCount = units.count { it.team == Team.PLAYER },
             maxUnits = maxCap,
-            enemyUnitCount = units.count { it.team == Team.ENEMY },
+            enemyUnitCount = zombieCount,
             playerFlags = flags.count { it.owner == Team.PLAYER },
             enemyFlags = flags.count { it.owner == Team.ENEMY },
             totalFlags = flags.size,
@@ -1680,7 +1767,7 @@ class RtsSimulation(
             upgrades = playerUpgrades,
             specialCooldowns = specialCooldowns,
             elapsedSeconds = simTime,
-            aiAdaptationMode = ai.currentAdaptation,
+            aiAdaptationMode = waveController.adaptationLabel,
             stats = BattleStats(
                 kills = playerKills,
                 losses = playerLosses,
@@ -1688,15 +1775,22 @@ class RtsSimulation(
                 elapsedSeconds = simTime,
                 airstrikesCalled = airstrikesCalled,
                 flagsCaptured = flagsCaptured,
-                aiAdaptationMode = ai.currentAdaptation,
+                aiAdaptationMode = waveController.adaptationLabel,
                 enemyNation = enemyNation.id,
                 campaignId = terrain.campaign.id
             ),
             queuedUnits = factories.sumOf { it.productionQueue.size },
             factoryCount = factories.size,
             playerHqHpRatio = pHq?.let { (it.hp / it.maxHp).coerceIn(0f, 1f) } ?: 0f,
-            enemyHqHpRatio = eHq?.let { (it.hp / it.maxHp).coerceIn(0f, 1f) } ?: 0f,
-            hasNotification = notificationText
+            enemyHqHpRatio = enemyRatio,
+            hasNotification = notificationText,
+            waveNumber = waveController.waveNumber,
+            totalWaves = waveController.totalWaves,
+            waveTimer = waveController.waveCountdown.coerceAtLeast(0f),
+            waveActive = waveController.waveActive,
+            waveWarningActive = waveController.warningActive,
+            zombiesAlive = zombieCount,
+            bossAlive = activeBoss != null
         )
     }
 

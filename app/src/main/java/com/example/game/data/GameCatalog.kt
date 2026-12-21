@@ -116,9 +116,9 @@ object GameCatalog {
     val campaigns: List<CampaignDef> = listOf(
         CampaignDef(
             id = CampaignId.NORMANDY,
-            mapHalfSize = 48f,
+            mapHalfSize = 160f,
             waterLevel = -0.35f,
-            highGroundThreshold = 1.95f,
+            highGroundThreshold = 2.65f,
             sunDirX = 0.72f, sunDirY = 0.48f, sunDirZ = 0.46f,
             skyColorR = 0.72f, skyColorG = 0.74f, skyColorB = 0.65f,
             fogColorR = 0.76f, fogColorG = 0.72f, fogColorB = 0.58f,
@@ -126,13 +126,13 @@ object GameCatalog {
             dirtColorR = 0.62f, dirtColorG = 0.52f, dirtColorB = 0.36f,
             rockColorR = 0.50f, rockColorG = 0.48f, rockColorB = 0.44f,
             riverColorR = 0.22f, riverColorG = 0.36f, riverColorB = 0.42f,
-            treeDensity = 66
+            treeDensity = 240
         ),
         CampaignDef(
             id = CampaignId.KURSK,
-            mapHalfSize = 52f,
+            mapHalfSize = 170f,
             waterLevel = -0.6f,
-            highGroundThreshold = 1.85f,
+            highGroundThreshold = 2.55f,
             sunDirX = 0.76f, sunDirY = 0.52f, sunDirZ = 0.34f,
             skyColorR = 0.76f, skyColorG = 0.74f, skyColorB = 0.62f,
             fogColorR = 0.78f, fogColorG = 0.73f, fogColorB = 0.56f,
@@ -140,13 +140,13 @@ object GameCatalog {
             dirtColorR = 0.60f, dirtColorG = 0.49f, dirtColorB = 0.31f,
             rockColorR = 0.52f, rockColorG = 0.48f, rockColorB = 0.41f,
             riverColorR = 0.23f, riverColorG = 0.36f, riverColorB = 0.40f,
-            treeDensity = 48
+            treeDensity = 200
         ),
         CampaignDef(
             id = CampaignId.NORTH_AFRICA,
-            mapHalfSize = 50f,
+            mapHalfSize = 165f,
             waterLevel = -0.9f,
-            highGroundThreshold = 2.05f,
+            highGroundThreshold = 2.85f,
             sunDirX = 0.68f, sunDirY = 0.64f, sunDirZ = -0.34f,
             skyColorR = 0.84f, skyColorG = 0.76f, skyColorB = 0.58f,
             fogColorR = 0.83f, fogColorG = 0.72f, fogColorB = 0.52f,
@@ -154,14 +154,14 @@ object GameCatalog {
             dirtColorR = 0.63f, dirtColorG = 0.48f, dirtColorB = 0.28f,
             rockColorR = 0.56f, rockColorG = 0.43f, rockColorB = 0.31f,
             riverColorR = 0.24f, riverColorG = 0.44f, riverColorB = 0.48f,
-            treeDensity = 28,
+            treeDensity = 110,
             isDesert = true
         ),
         CampaignDef(
             id = CampaignId.FINAL_SIEGE,
-            mapHalfSize = 50f,
+            mapHalfSize = 165f,
             waterLevel = -0.45f,
-            highGroundThreshold = 2.2f,
+            highGroundThreshold = 2.95f,
             sunDirX = 0.78f, sunDirY = 0.42f, sunDirZ = 0.42f,
             skyColorR = 0.68f, skyColorG = 0.62f, skyColorB = 0.54f,
             fogColorR = 0.70f, fogColorG = 0.62f, fogColorB = 0.50f,
@@ -169,7 +169,7 @@ object GameCatalog {
             dirtColorR = 0.52f, dirtColorG = 0.44f, dirtColorB = 0.32f,
             rockColorR = 0.46f, rockColorG = 0.44f, rockColorB = 0.40f,
             riverColorR = 0.18f, riverColorG = 0.30f, riverColorB = 0.36f,
-            treeDensity = 54
+            treeDensity = 220
         )
     )
 
@@ -217,33 +217,74 @@ object GameCatalog {
             cost = 340, buildTime = 6.6f, maxHp = 560f, damage = 78f,
             range = 16.5f, fireCooldown = 2.1f, moveSpeed = 3.0f, turnSpeed = 1.9f,
             splashRadius = 2.8f, radius = 1.65f
+        ),
+        UnitType.ZOMBIE_WALKER to UnitStats(
+            type = UnitType.ZOMBIE_WALKER,
+            cost = 40, buildTime = 1.0f, maxHp = 82f, damage = 13f,
+            range = 2.4f, fireCooldown = 1.05f, moveSpeed = 3.4f, turnSpeed = 6.5f,
+            radius = 0.78f, antiTankBonus = 0.75f
+        ),
+        UnitType.ZOMBIE_RUNNER to UnitStats(
+            type = UnitType.ZOMBIE_RUNNER,
+            cost = 55, buildTime = 1.0f, maxHp = 62f, damage = 16f,
+            range = 2.3f, fireCooldown = 0.72f, moveSpeed = 6.4f, turnSpeed = 8.0f,
+            radius = 0.72f, antiTankBonus = 0.85f
+        ),
+        UnitType.ZOMBIE_BRUTE to UnitStats(
+            type = UnitType.ZOMBIE_BRUTE,
+            cost = 120, buildTime = 2.0f, maxHp = 420f, damage = 44f,
+            range = 3.1f, fireCooldown = 1.45f, moveSpeed = 2.75f, turnSpeed = 4.2f,
+            radius = 1.45f, antiTankBonus = 1.25f
+        ),
+        UnitType.ZOMBIE_BOSS to UnitStats(
+            type = UnitType.ZOMBIE_BOSS,
+            cost = 400, buildTime = 3.0f, maxHp = 1950f, damage = 96f,
+            range = 4.2f, fireCooldown = 1.65f, moveSpeed = 2.45f, turnSpeed = 3.4f,
+            splashRadius = 3.2f, radius = 2.15f, antiTankBonus = 1.4f
         )
     )
 
     val buildingStatsMap: Map<BuildingType, BuildingStats> = mapOf(
         BuildingType.HQ to BuildingStats(
-            type = BuildingType.HQ, cost = 0, maxHp = 1800f, radius = 3.4f,
-            incomePerSec = 7.5f, supplyCapBonus = 24
+            type = BuildingType.HQ, cost = 0, maxHp = 2400f, radius = 3.6f,
+            incomePerSec = 9.0f, supplyCapBonus = 28
+        ),
+        BuildingType.BARRACKS to BuildingStats(
+            type = BuildingType.BARRACKS, cost = 150, maxHp = 680f, radius = 2.5f,
+            supplyCapBonus = 12
         ),
         BuildingType.TANK_FACTORY to BuildingStats(
-            type = BuildingType.TANK_FACTORY, cost = 260, maxHp = 900f, radius = 2.8f,
+            type = BuildingType.TANK_FACTORY, cost = 260, maxHp = 950f, radius = 2.9f,
             supplyCapBonus = 10
         ),
         BuildingType.SUPPLY_DEPOT to BuildingStats(
-            type = BuildingType.SUPPLY_DEPOT, cost = 170, maxHp = 520f, radius = 2.1f,
-            incomePerSec = 4.8f, supplyCapBonus = 6
+            type = BuildingType.SUPPLY_DEPOT, cost = 160, maxHp = 520f, radius = 2.1f,
+            incomePerSec = 5.5f, supplyCapBonus = 6
+        ),
+        BuildingType.CONCRETE_WALL to BuildingStats(
+            type = BuildingType.CONCRETE_WALL, cost = 45, maxHp = 760f, radius = 2.0f
+        ),
+        BuildingType.SANDBAG_BUNKER to BuildingStats(
+            type = BuildingType.SANDBAG_BUNKER, cost = 35, maxHp = 440f, radius = 1.8f
+        ),
+        BuildingType.ARMORED_GATE to BuildingStats(
+            type = BuildingType.ARMORED_GATE, cost = 95, maxHp = 920f, radius = 2.2f
+        ),
+        BuildingType.WATCHTOWER to BuildingStats(
+            type = BuildingType.WATCHTOWER, cost = 175, maxHp = 520f, radius = 1.55f,
+            damage = 28f, range = 24.5f, fireCooldown = 0.62f
         ),
         BuildingType.MG_TURRET to BuildingStats(
-            type = BuildingType.MG_TURRET, cost = 120, maxHp = 360f, radius = 1.4f,
-            damage = 14f, range = 14.5f, fireCooldown = 0.36f
+            type = BuildingType.MG_TURRET, cost = 115, maxHp = 380f, radius = 1.4f,
+            damage = 16f, range = 16.5f, fireCooldown = 0.30f
         ),
         BuildingType.AT_TURRET to BuildingStats(
-            type = BuildingType.AT_TURRET, cost = 185, maxHp = 450f, radius = 1.5f,
-            damage = 58f, range = 17.5f, fireCooldown = 1.85f
+            type = BuildingType.AT_TURRET, cost = 185, maxHp = 490f, radius = 1.5f,
+            damage = 68f, range = 19.5f, fireCooldown = 1.65f
         ),
         BuildingType.MINEFIELD to BuildingStats(
-            type = BuildingType.MINEFIELD, cost = 65, maxHp = 80f, radius = 1.8f,
-            damage = 145f, range = 2.2f, fireCooldown = 0.1f
+            type = BuildingType.MINEFIELD, cost = 60, maxHp = 80f, radius = 1.8f,
+            damage = 185f, range = 2.5f, fireCooldown = 0.1f
         )
     )
 
@@ -260,10 +301,15 @@ object GameCatalog {
     }
 
     val buildableBuildings: List<BuildingType> = listOf(
-        BuildingType.TANK_FACTORY,
-        BuildingType.SUPPLY_DEPOT,
+        BuildingType.CONCRETE_WALL,
+        BuildingType.SANDBAG_BUNKER,
+        BuildingType.ARMORED_GATE,
+        BuildingType.WATCHTOWER,
         BuildingType.MG_TURRET,
         BuildingType.AT_TURRET,
+        BuildingType.BARRACKS,
+        BuildingType.TANK_FACTORY,
+        BuildingType.SUPPLY_DEPOT,
         BuildingType.MINEFIELD
     )
 

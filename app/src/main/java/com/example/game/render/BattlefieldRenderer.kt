@@ -449,7 +449,7 @@ class BattlefieldRenderer(
             terrainMesh?.release()
             waterMesh?.release()
             terrainMesh = MeshBuilder.buildTerrain(terrain)
-            waterMesh = if (!camp.isDesert) GeometryFactory.buildWaterGrid(terrain, 44) else null
+            waterMesh = if (!camp.isDesert) GeometryFactory.buildWaterGrid(terrain, 56) else null
             builtCampaignId = snap.campaignId
             builtFoliageQuality = null
         }
@@ -463,9 +463,9 @@ class BattlefieldRenderer(
         val sx = camp.sunDirX / sunLen; val sy = camp.sunDirY / sunLen; val sz = camp.sunDirZ / sunLen
         currentSunDir[0] = sx; currentSunDir[1] = sy; currentSunDir[2] = sz
 
-        val fogDensity = 0.0020f
-        val fogR = camp.fogColorR * 0.42f
-        val fogG = camp.fogColorG * 0.42f
+        val fogDensity = 0.0010f
+        val fogR = camp.fogColorR * 0.36f
+        val fogG = camp.fogColorG * 0.38f
         val fogB = camp.fogColorB * 0.42f
         val sunR = 1.38f; val sunG = 1.24f; val sunB = 1.00f
         val useBloom = (activeQuality == GraphicsQuality.ULTRA && activeQuality.enableBloom && postProcess.isReady && !usingFallback)
@@ -473,11 +473,11 @@ class BattlefieldRenderer(
 
         // ---- PASS 1: PCF Soft Shadow Map ----
         if (shadowReady && shadowProgram != 0 && !usingFallback) {
-            val orthoExtent = 48f
-            Matrix.orthoM(lightProj, 0, -orthoExtent, orthoExtent, -orthoExtent, orthoExtent, 6f, 165f)
+            val orthoExtent = 62f
+            Matrix.orthoM(lightProj, 0, -orthoExtent, orthoExtent, -orthoExtent, orthoExtent, 6f, 210f)
             Matrix.setLookAtM(
                 lightView, 0,
-                cam.targetX + sx * 68f, 2f + sy * 68f, cam.targetZ + sz * 68f,
+                cam.targetX + sx * 85f, 2f + sy * 85f, cam.targetZ + sz * 85f,
                 cam.targetX, 1.2f, cam.targetZ, 0f, 1f, 0f
             )
             Matrix.multiplyMM(lightVp, 0, lightProj, 0, lightView, 0)
@@ -489,7 +489,7 @@ class BattlefieldRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glCullFace(GLES30.GL_FRONT)
             GLES30.glUseProgram(shadowProgram)
-            renderShadowCasters(snap)
+            renderShadowCasters(snap, cam.targetX, cam.targetZ)
             GLES30.glCullFace(GLES30.GL_BACK)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         }
@@ -540,8 +540,13 @@ class BattlefieldRenderer(
         setIdentity(modelMatrix)
         drawPbrMesh(terrainMesh, 1f, 1f, 1f)
 
-        // 2. Detailed Props (opaque except puddles which temporarily enable blend)
+        // 2. Detailed Props with smart distance culling for smooth FPS on 320x320+ maps
+        val maxPropDist = (cam.distance * 2.15f + 95f).coerceIn(135f, 240f)
+        val maxPropDistSq = maxPropDist * maxPropDist
         for (prop in snap.props) {
+            val dx = prop.x - cam.targetX
+            val dz = prop.z - cam.targetZ
+            if (prop.kind != 17 && dx * dx + dz * dz > maxPropDistSq) continue
             when (prop.kind) {
                 0 -> drawPineTree(prop.x, prop.y, prop.z, prop.scale, snap.timeSec, prop.x * 0.4f, useNrm)
                 1 -> drawPalmTree(prop.x, prop.y, prop.z, prop.scale, snap.timeSec, prop.z * 0.4f, useNrm)
@@ -557,6 +562,10 @@ class BattlefieldRenderer(
                 11 -> drawRubble(prop.x, prop.y, prop.z, prop.scale, prop.yaw, useNrm)
                 12 -> drawPuddle(prop.x, prop.y, prop.z, prop.scale, prop.yaw)
                 13 -> drawFence(prop.x, prop.y, prop.z, prop.yaw, prop.scale)
+                14 -> drawRuinedHouse(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                15 -> drawRuinedWarehouse(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                16 -> drawConcreteBlock(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                17 -> drawZombieHive(prop.x, prop.y, prop.z, prop.scale, snap.timeSec)
             }
         }
 
@@ -583,9 +592,9 @@ class BattlefieldRenderer(
             drawWreck(w, useNrm)
         }
 
-        // 7. Detailed PBR Tanks, Artillery, Commander Vehicles & AT Infantry (opaque)
+        // 7. Detailed PBR Tanks, Artillery, Commander Vehicles, AT Infantry & Zombie Hordes (opaque)
         for (u in snap.units) {
-            drawUnit(u, snap.showTeamColors, useNrm)
+            drawUnit(u, snap.showTeamColors, useNrm, snap.timeSec)
         }
 
         // 8. Fighter-Bombers + Atmospheric Patrolling Observation Airships/Blimps (opaque)
@@ -754,7 +763,8 @@ class BattlefieldRenderer(
         GLES30.glUniform1f(uSwayAmp, swayAmp)
     }
 
-    private fun renderShadowCasters(snap: RenderSnapshot) {
+    private fun renderShadowCasters(snap: RenderSnapshot, targetX: Float, targetZ: Float) {
+        val cullSq = 72f * 72f
         fun cast(mesh: GlMesh?) {
             if (mesh == null) return
             Matrix.multiplyMM(mvpMatrix, 0, lightVp, 0, modelMatrix, 0)
@@ -762,21 +772,37 @@ class BattlefieldRenderer(
             mesh.draw()
         }
         for (u in snap.units) {
+            val dx = u.x - targetX; val dz = u.z - targetZ
+            if (dx * dx + dz * dz > cullSq) continue
             val s = u.scale
             setTransform(u.x, u.y + 0.6f * s, u.z, u.bodyYaw, 2.5f * s, 1.15f * s, 1.55f * s)
             cast(slopedHullMesh)
         }
         for (w in snap.wrecks) {
+            val dx = w.x - targetX; val dz = w.z - targetZ
+            if (dx * dx + dz * dz > cullSq) continue
             setTransform(w.x, w.y + 0.48f * w.scale, w.z, w.yaw, 2.4f * w.scale, 0.9f * w.scale, 1.5f * w.scale)
             cast(slopedHullMesh)
         }
         for (b in snap.buildings) {
             if (!b.revealed || b.type.isMine) continue
-            val h = if (b.type == BuildingType.HQ) 2.7f else if (b.type == BuildingType.TANK_FACTORY) 2.3f else 1.5f
-            setTransform(b.x, b.y + h * 0.5f, b.z, b.yaw, b.radius * 1.4f, h, b.radius * 1.2f)
+            val dx = b.x - targetX; val dz = b.z - targetZ
+            if (dx * dx + dz * dz > cullSq) continue
+            val h = when (b.type) {
+                BuildingType.HQ -> 2.7f
+                BuildingType.TANK_FACTORY -> 2.3f
+                BuildingType.WATCHTOWER -> 4.6f
+                BuildingType.CONCRETE_WALL, BuildingType.ARMORED_GATE -> 2.1f
+                else -> 1.5f
+            }
+            val sx = if (b.type.isWall) 4.2f else b.radius * 1.4f
+            val sz = if (b.type.isWall) 1.0f else b.radius * 1.2f
+            setTransform(b.x, b.y + h * 0.5f, b.z, b.yaw, sx, h, sz)
             cast(boxMesh)
         }
         for (prop in snap.props) {
+            val dx = prop.x - targetX; val dz = prop.z - targetZ
+            if (dx * dx + dz * dz > cullSq) continue
             when (prop.kind) {
                 0 -> {
                     setTransform(prop.x, prop.y + 1.4f * prop.scale, prop.z, 0f, 1.6f * prop.scale, 2.9f * prop.scale, 1.6f * prop.scale)
@@ -792,6 +818,14 @@ class BattlefieldRenderer(
                 }
                 2, 5, 7 -> {
                     setTransform(prop.x, prop.y + 0.8f * prop.scale, prop.z, prop.yaw, 3.0f * prop.scale, 1.5f * prop.scale, 2.1f * prop.scale)
+                    cast(boxMesh)
+                }
+                14 -> {
+                    setTransform(prop.x, prop.y + 1.8f * prop.scale, prop.z, prop.yaw, 5.0f * prop.scale, 3.6f * prop.scale, 4.4f * prop.scale)
+                    cast(boxMesh)
+                }
+                15 -> {
+                    setTransform(prop.x, prop.y + 2.0f * prop.scale, prop.z, prop.yaw, 8.2f * prop.scale, 4.0f * prop.scale, 5.0f * prop.scale)
                     cast(boxMesh)
                 }
                 3, 11 -> {
@@ -1075,6 +1109,51 @@ class BattlefieldRenderer(
         GLES30.glEnable(GLES30.GL_CULL_FACE)
     }
 
+    private fun drawRuinedHouse(x: Float, y: Float, z: Float, yaw: Float, scale: Float, useNrm: Int) {
+        bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, 0, useNrm, 0, 0.05f, 0.92f, 1.1f)
+        setTransform(x, y + 1.8f * scale, z, yaw, 5.2f * scale, 3.6f * scale, 4.4f * scale)
+        drawPbrMesh(boxMesh, 0.56f, 0.53f, 0.48f)
+        // Broken slanted roof cornice
+        setTransformTilted(x, y + 3.65f * scale, z, yaw, 0.09f, 5.6f * scale, 0.42f * scale, 4.8f * scale)
+        drawPbrMesh(boxMesh, 0.36f, 0.28f, 0.24f)
+        // Dark hollow window cutouts
+        GLES30.glUniform1i(uUseTex, 0)
+        setTransform(x + cos(yaw) * 2.62f * scale, y + 2.0f * scale, z + sin(yaw) * 2.62f * scale, yaw, 0.14f, 0.85f * scale, 1.3f * scale)
+        drawPbrMesh(boxMesh, 0.06f, 0.06f, 0.07f)
+        setTransform(x - cos(yaw) * 2.62f * scale, y + 2.0f * scale, z - sin(yaw) * 2.62f * scale, yaw, 0.14f, 0.85f * scale, 1.3f * scale)
+        drawPbrMesh(boxMesh, 0.06f, 0.06f, 0.07f)
+    }
+
+    private fun drawRuinedWarehouse(x: Float, y: Float, z: Float, yaw: Float, scale: Float, useNrm: Int) {
+        bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, 0, useNrm, 0, 0.08f, 0.90f, 1.1f)
+        setTransform(x, y + 2.0f * scale, z, yaw, 8.6f * scale, 4.0f * scale, 5.2f * scale)
+        drawPbrMesh(boxMesh, 0.48f, 0.47f, 0.44f)
+        bindPbrMaterial(textures.armorTex, textures.armorNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.55f, 0.62f, 0.9f)
+        setTransform(x, y + 4.12f * scale, z, yaw, 9.0f * scale, 0.35f * scale, 5.6f * scale)
+        drawPbrMesh(boxMesh, 0.30f, 0.25f, 0.22f)
+        GLES30.glUniform1i(uUseTex, 0)
+        setTransform(x + cos(yaw) * 4.32f * scale, y + 1.35f * scale, z + sin(yaw) * 4.32f * scale, yaw, 0.22f, 2.7f * scale, 2.6f * scale)
+        drawPbrMesh(boxMesh, 0.05f, 0.05f, 0.06f)
+    }
+
+    private fun drawConcreteBlock(x: Float, y: Float, z: Float, yaw: Float, scale: Float, useNrm: Int) {
+        bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, 0, useNrm, 0, 0.06f, 0.92f, 1.0f)
+        setTransform(x, y + 0.45f * scale, z, yaw, 2.8f * scale, 0.9f * scale, 0.78f * scale)
+        drawPbrMesh(boxMesh, 0.64f, 0.62f, 0.58f)
+    }
+
+    private fun drawZombieHive(x: Float, y: Float, z: Float, scale: Float, timeSec: Float) {
+        val pulse = 0.72f + 0.28f * sin(timeSec * 3.8f + x * 0.2f)
+        bindPbrMaterial(textures.rockTex, 0, 0, 0, 0, 0.05f, 0.88f, 0.6f)
+        setTransform(x, y + 0.5f * scale, z, 0f, 4.2f * scale, 1.1f * scale, 4.2f * scale)
+        drawPbrMesh(boulderMesh, 0.22f, 0.26f, 0.18f)
+        // Pulsing infected spire & toxic green-crimson beacon
+        setEmissive(0.55f * pulse, 2.0f * pulse, 0.25f * pulse)
+        setTransform(x, y + 2.1f * scale, z, timeSec * 0.8f, 1.4f * scale, 3.6f * scale, 1.4f * scale)
+        drawPbrMesh(coneMesh, 0.45f, 0.95f, 0.22f)
+        setEmissive(0f, 0f, 0f)
+    }
+
     private fun drawWreck(w: RenderWreck, useNrm: Int) {
         bindPbrMaterial(textures.armorTex, textures.armorNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.52f, 0.78f, 1.0f)
         val s = w.scale
@@ -1211,6 +1290,72 @@ class BattlefieldRenderer(
                 setTransform(b.x + cos(b.turretYaw) * (blen * 0.65f - rx), b.y + 1.24f, b.z + sin(b.turretYaw) * (blen * 0.65f - rx), b.turretYaw, blen, bthick, bthick)
                 drawPbrMesh(boxMesh, 0.18f, 0.19f, 0.18f)
             }
+            BuildingType.BARRACKS -> {
+                bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, 0, useNrm, 0, 0.14f, 0.85f, 0.9f)
+                setTransform(b.x, b.y + 0.88f, b.z, b.yaw, 4.1f, 1.75f, 3.2f)
+                drawPbrMesh(boxMesh, tintR * 0.85f, tintG * 0.92f, tintB * 0.78f)
+                setTransform(b.x, b.y + 1.88f, b.z, b.yaw, 4.4f, 0.30f, 3.5f)
+                drawPbrMesh(boxMesh, 0.28f, 0.36f, 0.26f)
+                // Illuminated doorway & green training beacon
+                setEmissive(0.45f, 1.35f, 0.55f)
+                setTransform(b.x + cos(b.yaw) * 2.08f, b.y + 0.65f, b.z + sin(b.yaw) * 2.08f, b.yaw, 0.18f, 1.2f, 1.4f)
+                drawPbrMesh(boxMesh, 0.35f, 0.9f, 0.45f)
+                setTransform(b.x + 1.4f, b.y + 2.25f, b.z + 1.1f, 0f, 0.24f, 0.24f, 0.24f)
+                drawPbrMesh(cylMesh, 0.4f, 1f, 0.5f)
+                setEmissive(0f, 0f, 0f)
+            }
+            BuildingType.CONCRETE_WALL -> {
+                bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, 0, useNrm, 0, 0.08f, 0.90f, 1.1f)
+                setTransform(b.x, b.y + 0.95f, b.z, b.yaw, 4.25f, 1.95f, 0.92f)
+                drawPbrMesh(boxMesh, 0.70f, 0.69f, 0.64f)
+                // Top parapet cap & warning stripe
+                setTransform(b.x, b.y + 2.0f, b.z, b.yaw, 4.35f, 0.24f, 1.15f)
+                drawPbrMesh(boxMesh, 0.54f, 0.53f, 0.48f)
+                setTransform(b.x, b.y + 0.32f, b.z, b.yaw, 4.3f, 0.64f, 1.38f)
+                drawPbrMesh(boxMesh, 0.58f, 0.56f, 0.52f)
+            }
+            BuildingType.SANDBAG_BUNKER -> {
+                drawSandbagWall(b.x, b.y, b.z, b.yaw, 1.35f, useNrm)
+            }
+            BuildingType.ARMORED_GATE -> {
+                bindPbrMaterial(textures.armorTex, textures.armorNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.68f, 0.48f, 0.95f)
+                val dx = cos(b.yaw); val dz = sin(b.yaw)
+                // Twin armored gate pylons
+                setTransform(b.x - dx * 1.85f, b.y + 1.35f, b.z - dz * 1.85f, b.yaw, 0.92f, 2.7f, 1.28f)
+                drawPbrMesh(boxMesh, 0.42f, 0.45f, 0.40f)
+                setTransform(b.x + dx * 1.85f, b.y + 1.35f, b.z + dz * 1.85f, b.yaw, 0.92f, 2.7f, 1.28f)
+                drawPbrMesh(boxMesh, 0.42f, 0.45f, 0.40f)
+                // Overhead crossbeam
+                setTransform(b.x, b.y + 2.55f, b.z, b.yaw, 4.5f, 0.42f, 1.05f)
+                drawPbrMesh(boxMesh, tintR * 0.9f, tintG * 0.9f, tintB * 0.9f)
+                // Glowing amber ally-pass gate field bar
+                setEmissive(0.28f + 0.35f * beaconPulse, 0.95f, 0.52f)
+                setTransform(b.x, b.y + 1.15f, b.z, b.yaw, 2.85f, 0.18f, 0.18f)
+                drawPbrMesh(boxMesh, 0.35f, 0.95f, 0.55f)
+                setEmissive(0f, 0f, 0f)
+            }
+            BuildingType.WATCHTOWER -> {
+                bindPbrMaterial(textures.armorTex, textures.armorNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.65f, 0.52f, 0.85f)
+                // 4 angled support legs + cross platform
+                for (ox in arrayOf(-0.85f, 0.85f)) {
+                    for (oz in arrayOf(-0.85f, 0.85f)) {
+                        setTransform(b.x + ox, b.y + 2.0f, b.z + oz, 0f, 0.22f, 4.0f, 0.22f)
+                        drawPbrMesh(boxMesh, 0.32f, 0.34f, 0.30f)
+                    }
+                }
+                setTransform(b.x, b.y + 3.95f, b.z, b.yaw, 2.45f, 0.32f, 2.45f)
+                drawPbrMesh(boxMesh, 0.44f, 0.46f, 0.40f)
+                // Elevated turret pod + bright rotating searchlight
+                setTransform(b.x, b.y + 4.45f, b.z, b.turretYaw, 1.35f, 0.72f, 1.18f)
+                drawPbrMesh(slopedTurretMesh, tintR, tintG, tintB)
+                val rx = b.recoil * 0.28f
+                setTransform(b.x + cos(b.turretYaw) * (1.15f - rx), b.y + 4.52f, b.z + sin(b.turretYaw) * (1.15f - rx), b.turretYaw, 1.8f, 0.16f, 0.16f)
+                drawPbrMesh(boxMesh, 0.2f, 0.2f, 0.2f)
+                setEmissive(1.8f, 1.65f, 0.95f)
+                setTransform(b.x + cos(b.turretYaw) * 0.82f, b.y + 4.86f, b.z + sin(b.turretYaw) * 0.82f, b.turretYaw, 0.36f, 0.32f, 0.36f)
+                drawPbrMesh(cylMesh, 1f, 0.96f, 0.72f)
+                setEmissive(0f, 0f, 0f)
+            }
             BuildingType.MINEFIELD -> {
                 bindPbrMaterial(0, 0, 0, 0, 0, 0.65f, 0.5f, 0.5f)
                 val offsets = arrayOf(-0.7f to -0.6f, 0.7f to -0.5f, 0f to 0.7f)
@@ -1226,8 +1371,60 @@ class BattlefieldRenderer(
         }
     }
 
-    // High-detail multi-part PBR Tank, Artillery, Commander Vehicle & AT Infantry
-    private fun drawUnit(u: RenderUnit, showTeamColors: Boolean, useNrm: Int) {
+    private fun drawZombieUnit(u: RenderUnit, timeSec: Float) {
+        val s = u.scale
+        val isBoss = u.type == UnitType.ZOMBIE_BOSS
+        val isBrute = u.type == UnitType.ZOMBIE_BRUTE
+        val isRunner = u.type == UnitType.ZOMBIE_RUNNER
+        val bob = abs(sin(timeSec * (if (isRunner) 11f else 5.5f) + u.id)) * (if (isRunner) 0.18f else 0.09f) * s
+        val skinR: Float; val skinG: Float; val skinB: Float
+        when {
+            isBoss -> { skinR = 0.28f; skinG = 0.56f; skinB = 0.22f }
+            isBrute -> { skinR = 0.34f; skinG = 0.40f; skinB = 0.30f }
+            isRunner -> { skinR = 0.62f; skinG = 0.30f; skinB = 0.26f }
+            else -> { skinR = 0.40f; skinG = 0.48f; skinB = 0.34f }
+        }
+        bindPbrMaterial(textures.sandbagTex, 0, 0, 0, 0, 0.06f, 0.88f, 0.4f)
+        // Torso
+        setTransformTilted(u.x, u.y + 0.62f * s + bob, u.z, u.bodyYaw, if (isRunner) 0.32f else 0.14f, 0.58f * s, 0.88f * s, 0.52f * s)
+        drawPbrMesh(boxMesh, skinR, skinG, skinB)
+        // Head
+        setTransform(u.x + cos(u.bodyYaw) * 0.16f * s, u.y + 1.18f * s + bob, u.z + sin(u.bodyYaw) * 0.16f * s, u.bodyYaw, 0.40f * s, 0.38f * s, 0.38f * s)
+        drawPbrMesh(sandbagMesh, skinR * 0.9f, skinG * 1.05f, skinB * 0.85f)
+        // Outstretched arms
+        val px = -sin(u.bodyYaw) * 0.38f * s; val pz = cos(u.bodyYaw) * 0.38f * s
+        val fx = cos(u.bodyYaw) * 0.42f * s; val fz = sin(u.bodyYaw) * 0.42f * s
+        setTransform(u.x + px + fx, u.y + 0.82f * s + bob, u.z + pz + fz, u.bodyYaw, 0.68f * s, 0.16f * s, 0.16f * s)
+        drawPbrMesh(boxMesh, skinR * 0.82f, skinG * 0.9f, skinB * 0.78f)
+        setTransform(u.x - px + fx, u.y + 0.82f * s + bob, u.z - pz + fz, u.bodyYaw, 0.68f * s, 0.16f * s, 0.16f * s)
+        drawPbrMesh(boxMesh, skinR * 0.82f, skinG * 0.9f, skinB * 0.78f)
+        // Armored Brute shoulder plates
+        if (isBrute || isBoss) {
+            bindPbrMaterial(textures.armorTex, 0, 0, 0, 0, 0.65f, 0.55f, 0.6f)
+            setTransform(u.x + px * 1.15f, u.y + 0.95f * s + bob, u.z + pz * 1.15f, u.bodyYaw, 0.45f * s, 0.38f * s, 0.42f * s)
+            drawPbrMesh(boxMesh, 0.24f, 0.24f, 0.26f)
+            setTransform(u.x - px * 1.15f, u.y + 0.95f * s + bob, u.z - pz * 1.15f, u.bodyYaw, 0.45f * s, 0.38f * s, 0.42f * s)
+            drawPbrMesh(boxMesh, 0.24f, 0.24f, 0.26f)
+        }
+        // Glowing mutant eyes / boss pulsing dorsal spines
+        val eyePulse = if (isBoss) (1.2f + 0.6f * sin(timeSec * 6f)) else 1.1f
+        setEmissive(if (isRunner || isBrute) 1.6f else 0.4f * eyePulse, if (isBoss) 2.2f * eyePulse else 0.25f, 0.18f)
+        setTransform(u.x + cos(u.bodyYaw) * 0.34f * s, u.y + 1.22f * s + bob, u.z + sin(u.bodyYaw) * 0.34f * s, u.bodyYaw, 0.12f * s, 0.10f * s, 0.22f * s)
+        drawPbrMesh(boxMesh, if (isBoss) 0.4f else 1f, if (isBoss) 1f else 0.3f, 0.2f)
+        if (isBoss) {
+            setTransform(u.x - cos(u.bodyYaw) * 0.25f * s, u.y + 1.38f * s + bob, u.z - sin(u.bodyYaw) * 0.25f * s, u.bodyYaw, 0.34f * s, 0.72f * s, 0.34f * s)
+            drawPbrMesh(coneMesh, 0.45f, 1.0f, 0.22f)
+        }
+        setEmissive(0f, 0f, 0f)
+        setFlash(0f)
+    }
+
+    // High-detail multi-part PBR Tank, Artillery, Commander Vehicle, AT Infantry & Zombie Hordes
+    private fun drawUnit(u: RenderUnit, showTeamColors: Boolean, useNrm: Int, timeSec: Float = 0f) {
+        if (u.type.isZombie) {
+            drawZombieUnit(u, timeSec)
+            return
+        }
         val nation = GameCatalog.nationById(u.nationId)
         val s = u.scale
         val r: Float; val g: Float; val b: Float
@@ -1482,10 +1679,17 @@ class BattlefieldRenderer(
             drawCone(bx, by, bz, ang + 1.57f, sweep, 3.8f, 13.5f, 1.0f, 0.92f, 0.66f, 0.16f)
         }
 
+        // Watchtower searchlight sweeping beams
+        for (b in snap.buildings) {
+            if (b.type == BuildingType.WATCHTOWER) {
+                drawCone(b.x + cos(b.turretYaw) * 0.8f, b.y + 4.8f, b.z + sin(b.turretYaw) * 0.8f, b.turretYaw, 1.15f, 1.65f, 12.5f, 1.0f, 0.94f, 0.72f, 0.16f)
+            }
+        }
+
         // Subtle tank headlamp light cones (on High/Ultra)
         if (activeQuality != GraphicsQuality.MEDIUM) {
             for (u in snap.units) {
-                if (u.type.isInfantry) continue
+                if (u.type.isInfantry || u.type.isZombie) continue
                 val s = u.scale
                 val fx = u.x + cos(u.bodyYaw) * (1.28f * s)
                 val fz = u.z + sin(u.bodyYaw) * (1.28f * s)
@@ -1628,10 +1832,13 @@ class BattlefieldRenderer(
         if (ghost != null) {
             val gy = terrain.heightAt(ghost.x, ghost.z)
             GLES30.glUniform1i(uUUseTex, 0)
-            setTransform(ghost.x, gy + 0.9f, ghost.z, ghost.yaw, ghost.radius * 1.65f, 1.8f, ghost.radius * 1.45f)
+            val gx = if (ghost.type.isWall) 4.3f else ghost.radius * 1.65f
+            val gyScale = if (ghost.type == BuildingType.WATCHTOWER) 4.6f else if (ghost.type.isWall) 2.0f else 1.8f
+            val gz = if (ghost.type.isWall) 1.05f else ghost.radius * 1.45f
+            setTransform(ghost.x, gy + gyScale * 0.5f, ghost.z, ghost.yaw, gx, gyScale, gz)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
             GLES30.glUniformMatrix4fv(uUMvp, 1, false, mvpMatrix, 0)
-            GLES30.glUniform4f(uUColor, if (ghost.valid) 0.28f else 1.25f, if (ghost.valid) 1.05f else 0.26f, 0.32f, 0.48f)
+            GLES30.glUniform4f(uUColor, if (ghost.valid) 0.25f else 1.25f, if (ghost.valid) 1.05f else 0.24f, 0.32f, 0.52f)
             boxMesh?.draw()
         }
         GLES30.glDepthMask(true)

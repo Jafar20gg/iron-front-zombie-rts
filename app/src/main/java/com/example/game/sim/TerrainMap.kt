@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 class TerrainMap(val campaign: CampaignDef) {
-    val gridRes = 96
+    val gridRes = 128
     val halfSize = campaign.mapHalfSize
     val cellSize = (halfSize * 2f) / gridRes
 
@@ -25,6 +25,9 @@ class TerrainMap(val campaign: CampaignDef) {
     val props: List<RenderProp>
     val grassInstances: List<GrassInstance>
     val flagPositions: List<Pair<Float, Float>>
+    val zombieSpawnPositions: List<Pair<Float, Float>>
+    val townCenters: List<Pair<Float, Float>>
+    val forestCenters: List<Pair<Float, Float>>
     val playerHqPos: Pair<Float, Float>
     val enemyHqPos: Pair<Float, Float>
 
@@ -32,42 +35,76 @@ class TerrainMap(val campaign: CampaignDef) {
         val h = halfSize
         when (campaign.id) {
             CampaignId.NORMANDY -> {
-                playerHqPos = Pair(-h * 0.68f, h * 0.62f)
-                enemyHqPos = Pair(h * 0.68f, -h * 0.62f)
+                playerHqPos = Pair(-h * 0.36f, h * 0.34f)
+                enemyHqPos = Pair(h * 0.62f, -h * 0.56f)
                 flagPositions = listOf(
                     Pair(0f, 0f),
-                    Pair(-h * 0.42f, -h * 0.28f),
-                    Pair(h * 0.42f, h * 0.28f)
+                    Pair(-h * 0.44f, -h * 0.28f),
+                    Pair(h * 0.42f, h * 0.26f),
+                    Pair(h * 0.22f, -h * 0.42f)
                 )
             }
             CampaignId.KURSK -> {
-                playerHqPos = Pair(-h * 0.70f, h * 0.56f)
-                enemyHqPos = Pair(h * 0.70f, -h * 0.56f)
+                playerHqPos = Pair(-h * 0.38f, h * 0.32f)
+                enemyHqPos = Pair(h * 0.64f, -h * 0.52f)
                 flagPositions = listOf(
                     Pair(0f, 0f),
-                    Pair(-h * 0.34f, -h * 0.40f),
-                    Pair(h * 0.34f, h * 0.40f)
+                    Pair(-h * 0.36f, -h * 0.42f),
+                    Pair(h * 0.38f, h * 0.38f),
+                    Pair(h * 0.28f, -h * 0.36f)
                 )
             }
             CampaignId.NORTH_AFRICA -> {
-                playerHqPos = Pair(-h * 0.68f, h * 0.64f)
-                enemyHqPos = Pair(h * 0.68f, -h * 0.64f)
+                playerHqPos = Pair(-h * 0.36f, h * 0.36f)
+                enemyHqPos = Pair(h * 0.60f, -h * 0.58f)
                 flagPositions = listOf(
                     Pair(0f, 0f),
-                    Pair(-h * 0.44f, -h * 0.22f),
-                    Pair(h * 0.44f, h * 0.22f)
+                    Pair(-h * 0.46f, -h * 0.22f),
+                    Pair(h * 0.44f, h * 0.22f),
+                    Pair(h * 0.20f, -h * 0.44f)
                 )
             }
             CampaignId.FINAL_SIEGE -> {
-                playerHqPos = Pair(-h * 0.72f, h * 0.64f)
-                enemyHqPos = Pair(h * 0.72f, -h * 0.64f)
+                playerHqPos = Pair(-h * 0.40f, h * 0.34f)
+                enemyHqPos = Pair(h * 0.66f, -h * 0.56f)
                 flagPositions = listOf(
                     Pair(0f, 0f),
-                    Pair(-h * 0.42f, -h * 0.35f),
-                    Pair(h * 0.42f, h * 0.35f)
+                    Pair(-h * 0.44f, -h * 0.36f),
+                    Pair(h * 0.42f, h * 0.34f),
+                    Pair(h * 0.26f, -h * 0.42f)
                 )
             }
         }
+
+        // Ruined town / abandoned city sectors across the giant map
+        townCenters = listOf(
+            Pair(h * 0.14f, -h * 0.14f),   // Central ruined city
+            Pair(-h * 0.50f, -h * 0.22f),  // Northwest industrial outskirts
+            Pair(h * 0.46f, h * 0.18f),    // Southeast abandoned village
+            Pair(h * 0.08f, h * 0.56f)     // Southern ruined depot town
+        )
+
+        // Dense forest cluster zones framing the battlefield and hiding zombie hordes
+        forestCenters = listOf(
+            Pair(-h * 0.72f, -h * 0.68f),
+            Pair(0f, -h * 0.72f),
+            Pair(h * 0.72f, -h * 0.62f),
+            Pair(h * 0.74f, -h * 0.08f),
+            Pair(h * 0.66f, h * 0.64f),
+            Pair(-h * 0.74f, h * 0.06f),
+            Pair(-h * 0.18f, h * 0.72f),
+            Pair(-h * 0.68f, h * 0.66f)
+        )
+
+        // 6 distant zombie spawn sectors in forest edges & ruined city sectors
+        zombieSpawnPositions = listOf(
+            Pair(h * 0.62f, -h * 0.58f),
+            Pair(h * 0.10f, -h * 0.72f),
+            Pair(-h * 0.68f, -h * 0.62f),
+            Pair(h * 0.72f, -h * 0.05f),
+            Pair(h * 0.58f, h * 0.58f),
+            Pair(-h * 0.70f, -h * 0.06f)
+        )
 
         buildHeightmap()
         props = buildProps()
@@ -77,6 +114,7 @@ class TerrainMap(val campaign: CampaignDef) {
     private fun idx(gx: Int, gz: Int): Int = gz * (gridRes + 1) + gx
 
     private fun buildHeightmap() {
+        val h = halfSize
         for (gz in 0..gridRes) {
             val z = -halfSize + gz * cellSize
             for (gx in 0..gridRes) {
@@ -90,61 +128,69 @@ class TerrainMap(val campaign: CampaignDef) {
                     CampaignId.FINAL_SIEGE -> siegeHeight(x, z)
                 }
 
-                // Flatten HQ bases smoothly so structures sit level
-                y = flattenAround(x, z, playerHqPos.first, playerHqPos.second, 11.5f, 1.3f, y)
-                y = flattenAround(x, z, enemyHqPos.first, enemyHqPos.second, 11.5f, 1.3f, y)
-
-                // Flatten central & flank capture plateaus gently
+                // Wide flat plateau around Player HQ for custom base building
+                y = flattenAround(x, z, playerHqPos.first, playerHqPos.second, 30f, 1.35f, y)
+                // Flat grounds around distant hive anchor & ruined town centers
+                y = flattenAround(x, z, enemyHqPos.first, enemyHqPos.second, 16f, 1.4f, y)
+                for (tc in townCenters) {
+                    y = flattenAround(x, z, tc.first, tc.second, 20f, 1.45f, y)
+                }
+                // Flatten tactical capture plateaus
                 for (fp in flagPositions) {
-                    val target = if (campaign.id == CampaignId.FINAL_SIEGE) 2.75f else if (campaign.id == CampaignId.NORTH_AFRICA) 2.4f else 2.25f
-                    y = flattenAround(x, z, fp.first, fp.second, 6.5f, target, y)
+                    val target = when (campaign.id) {
+                        CampaignId.FINAL_SIEGE -> 3.4f
+                        CampaignId.NORTH_AFRICA -> 3.1f
+                        else -> 2.9f
+                    }
+                    y = flattenAround(x, z, fp.first, fp.second, 9.5f, target, y)
                 }
 
-                // Dirt supply roads connecting HQ <-> flags
+                // Expanded dirt supply road network across the giant map
                 val road = computeRoadWeight(x, z)
                 roadMask[i] = road
 
-                // River & bridges
+                // Wide river cutting diagonally across the valley with 4 stone bridges
                 val riverCenterZ = when (campaign.id) {
-                    CampaignId.NORMANDY -> sin(x * 0.08f) * 6.5f
-                    CampaignId.KURSK -> -halfSize * 0.06f + sin(x * 0.055f) * 10f
-                    CampaignId.NORTH_AFRICA -> 999f // arid basin, tiny oasis stream only
-                    CampaignId.FINAL_SIEGE -> sin(x * 0.075f) * 5.0f
+                    CampaignId.NORMANDY -> sin(x * 0.026f) * 18f
+                    CampaignId.KURSK -> -h * 0.06f + sin(x * 0.021f) * 24f
+                    CampaignId.NORTH_AFRICA -> 9999f
+                    CampaignId.FINAL_SIEGE -> sin(x * 0.028f) * 15f
                 }
 
                 val distToRiver = if (campaign.id == CampaignId.NORTH_AFRICA) {
-                    val dx = x - 8f
-                    val dz = z + 10f
-                    sqrt(dx * dx + dz * dz) - 4.2f
+                    val dx = x - 18f
+                    val dz = z + 20f
+                    sqrt(dx * dx + dz * dz) - 9.5f
                 } else {
-                    abs(z + x * 0.35f - riverCenterZ)
+                    abs(z + x * 0.30f - riverCenterZ)
                 }
 
                 val riverHalfWidth = when (campaign.id) {
-                    CampaignId.NORMANDY -> 3.6f
-                    CampaignId.KURSK -> 2.8f
+                    CampaignId.NORMANDY -> 6.8f
+                    CampaignId.KURSK -> 5.6f
                     CampaignId.NORTH_AFRICA -> 0f
-                    CampaignId.FINAL_SIEGE -> 3.9f
+                    CampaignId.FINAL_SIEGE -> 7.2f
                 }
 
                 val onBridge = if (campaign.id != CampaignId.NORTH_AFRICA) {
-                    val b1 = abs(x - 0f) < 3.4f && distToRiver < riverHalfWidth + 1.8f
-                    val b2 = abs(x + 19f) < 3.0f && distToRiver < riverHalfWidth + 1.8f
-                    val b3 = abs(x - 19f) < 3.0f && distToRiver < riverHalfWidth + 1.8f
-                    b1 || b2 || b3
+                    val b1 = abs(x - 0f) < 5.6f && distToRiver < riverHalfWidth + 3.2f
+                    val b2 = abs(x + h * 0.36f) < 5.2f && distToRiver < riverHalfWidth + 3.2f
+                    val b3 = abs(x - h * 0.36f) < 5.2f && distToRiver < riverHalfWidth + 3.2f
+                    val b4 = abs(x + h * 0.66f) < 4.8f && distToRiver < riverHalfWidth + 3.2f
+                    b1 || b2 || b3 || b4
                 } else false
 
                 bridgeMask[i] = onBridge
 
-                if (campaign.id != CampaignId.NORTH_AFRICA && distToRiver < riverHalfWidth + 2.4f && !onBridge) {
-                    val t = ((distToRiver - riverHalfWidth) / 2.4f).coerceIn(0f, 1f)
+                if (campaign.id != CampaignId.NORTH_AFRICA && distToRiver < riverHalfWidth + 4.4f && !onBridge) {
+                    val t = ((distToRiver - riverHalfWidth) / 4.4f).coerceIn(0f, 1f)
                     val smooth = t * t * (3f - 2f * t)
-                    val bankY = campaign.waterLevel - 1.35f
+                    val bankY = campaign.waterLevel - 1.7f
                     y = bankY * (1f - smooth) + y * smooth
                 } else if (onBridge) {
-                    y = maxOf(y, campaign.waterLevel + 0.55f)
-                } else if (campaign.id == CampaignId.NORTH_AFRICA && distToRiver < 1.5f) {
-                    y = campaign.waterLevel - 0.6f
+                    y = maxOf(y, campaign.waterLevel + 0.72f)
+                } else if (campaign.id == CampaignId.NORTH_AFRICA && distToRiver < 3.0f) {
+                    y = campaign.waterLevel - 0.85f
                 }
 
                 heights[i] = y
@@ -154,35 +200,39 @@ class TerrainMap(val campaign: CampaignDef) {
     }
 
     private fun normandyHeight(x: Float, z: Float): Float {
-        var y = 0.9f + sin(x * 0.07f) * cos(z * 0.07f) * 1.15f
-        y += ridge(x, z, -18f, 12f, 11f, 3.0f)
-        y += ridge(x, z, 18f, -12f, 11f, 3.2f)
-        y += sin(x * 0.19f + z * 0.13f) * 0.25f
+        var y = 1.0f + sin(x * 0.025f) * cos(z * 0.025f) * 1.65f
+        y += ridge(x, z, -60f, 38f, 34f, 4.4f)
+        y += ridge(x, z, 65f, -40f, 36f, 4.8f)
+        y += ridge(x, z, -85f, -55f, 32f, 4.0f)
+        y += ridge(x, z, 82f, 68f, 35f, 4.3f)
+        y += sin(x * 0.07f + z * 0.055f) * 0.42f
         return y
     }
 
     private fun kurskHeight(x: Float, z: Float): Float {
-        var y = 0.75f + sin(x * 0.055f) * 0.75f + cos(z * 0.06f) * 0.65f
-        y += ridge(x, z, -16f, -18f, 12f, 2.7f)
-        y += ridge(x, z, 16f, 18f, 12f, 2.7f)
-        y += sin(x * 0.14f - z * 0.12f) * 0.18f
+        var y = 0.85f + sin(x * 0.020f) * 1.15f + cos(z * 0.022f) * 1.05f
+        y += ridge(x, z, -55f, -62f, 40f, 3.8f)
+        y += ridge(x, z, 62f, 58f, 38f, 4.0f)
+        y += ridge(x, z, 95f, -35f, 34f, 3.6f)
+        y += sin(x * 0.05f - z * 0.045f) * 0.28f
         return y
     }
 
     private fun africaHeight(x: Float, z: Float): Float {
-        var y = 0.65f + sin(x * 0.08f + cos(z * 0.05f)) * 0.9f
-        y += plateau(x, z, -20f, -10f, 10f, 3.4f)
-        y += plateau(x, z, 20f, 10f, 10f, 3.4f)
-        y += plateau(x, z, 0f, 0f, 7.5f, 2.6f)
+        var y = 0.75f + sin(x * 0.026f + cos(z * 0.018f)) * 1.35f
+        y += plateau(x, z, -68f, -34f, 32f, 4.8f)
+        y += plateau(x, z, 66f, 32f, 34f, 4.6f)
+        y += plateau(x, z, 0f, -60f, 26f, 4.1f)
+        y += plateau(x, z, 82f, -72f, 28f, 5.0f)
         return y
     }
 
     private fun siegeHeight(x: Float, z: Float): Float {
-        var y = 1.0f + sin(x * 0.07f) * cos(z * 0.08f) * 1.25f
-        y += plateau(x, z, 0f, 0f, 8.8f, 3.3f)
-        y += plateau(x, z, -21f, -17f, 10f, 3.5f)
-        y += plateau(x, z, 21f, 17f, 10f, 3.5f)
-        y += ridge(x, z, 25f, -23f, 13f, 3.4f)
+        var y = 1.15f + sin(x * 0.024f) * cos(z * 0.026f) * 1.8f
+        y += plateau(x, z, 0f, 0f, 24f, 4.4f)
+        y += plateau(x, z, -70f, -58f, 30f, 5.2f)
+        y += plateau(x, z, 72f, 54f, 32f, 5.0f)
+        y += ridge(x, z, 88f, -78f, 40f, 5.4f)
         return y
     }
 
@@ -213,12 +263,23 @@ class TerrainMap(val campaign: CampaignDef) {
 
     private fun computeRoadWeight(x: Float, z: Float): Float {
         var r = 0f
-        r = maxOf(r, distToSegmentWeight(x, z, playerHqPos.first, playerHqPos.second, 0f, 0f, 2.8f))
-        r = maxOf(r, distToSegmentWeight(x, z, enemyHqPos.first, enemyHqPos.second, 0f, 0f, 2.8f))
-        if (flagPositions.size >= 3) {
-            r = maxOf(r, distToSegmentWeight(x, z, playerHqPos.first, playerHqPos.second, flagPositions[1].first, flagPositions[1].second, 2.2f))
-            r = maxOf(r, distToSegmentWeight(x, z, enemyHqPos.first, enemyHqPos.second, flagPositions[2].first, flagPositions[2].second, 2.2f))
-            r = maxOf(r, distToSegmentWeight(x, z, flagPositions[1].first, flagPositions[1].second, flagPositions[2].first, flagPositions[2].second, 1.9f))
+        // Main highway: Player HQ -> Center -> East Town / Enemy Hive
+        r = maxOf(r, distToSegmentWeight(x, z, playerHqPos.first, playerHqPos.second, 0f, 0f, 4.4f))
+        r = maxOf(r, distToSegmentWeight(x, z, enemyHqPos.first, enemyHqPos.second, 0f, 0f, 4.4f))
+        // Perimeter ring connecting flags & ruined town sectors
+        if (flagPositions.size >= 4) {
+            r = maxOf(r, distToSegmentWeight(x, z, playerHqPos.first, playerHqPos.second, flagPositions[1].first, flagPositions[1].second, 3.6f))
+            r = maxOf(r, distToSegmentWeight(x, z, playerHqPos.first, playerHqPos.second, flagPositions[2].first, flagPositions[2].second, 3.6f))
+            r = maxOf(r, distToSegmentWeight(x, z, flagPositions[1].first, flagPositions[1].second, flagPositions[3].first, flagPositions[3].second, 3.2f))
+            r = maxOf(r, distToSegmentWeight(x, z, flagPositions[2].first, flagPositions[2].second, flagPositions[3].first, flagPositions[3].second, 3.2f))
+        }
+        for (tc in townCenters) {
+            r = maxOf(r, distToSegmentWeight(x, z, tc.first - 18f, tc.second, tc.first + 18f, tc.second, 3.2f))
+            r = maxOf(r, distToSegmentWeight(x, z, tc.first, tc.second - 18f, tc.first, tc.second + 18f, 3.2f))
+        }
+        // Connect zombie spawn roads toward town/center
+        for (zs in zombieSpawnPositions) {
+            r = maxOf(r, distToSegmentWeight(x, z, zs.first, zs.second, 0f, 0f, 2.8f))
         }
         return r
     }
@@ -239,150 +300,145 @@ class TerrainMap(val campaign: CampaignDef) {
     }
 
     private fun buildProps(): List<RenderProp> {
-        val rng = Random(campaign.id.ordinal * 7331 + 42)
+        val rng = Random(campaign.id.ordinal * 7331 + 1945)
         val list = mutableListOf<RenderProp>()
 
-        // Base fortifications around BOTH Player HQ and Enemy HQ (matching reference image!)
-        fun addBaseFortifications(hx: Float, hz: Float, facingYaw: Float) {
-            val fx = cos(facingYaw)
-            val fz = sin(facingYaw)
-            val rx = -fz
-            val rz = fx
-
-            // Curved sandbag wall arc facing battlefield
-            for (i in -3..3) {
-                val ang = facingYaw + i * 0.28f
-                val rad = 11.2f
-                val sx = hx + cos(ang) * rad
-                val sz = hz + sin(ang) * rad
-                if (!isWater(sx, sz)) {
-                    list.add(RenderProp(sx, heightAt(sx, sz), sz, 1.0f, ang + 1.57f, kind = 4))
-                }
-            }
-            // Barbed wire stakes outside sandbag perimeter
-            for (i in -4..4) {
-                val ang = facingYaw + i * 0.24f
-                val rad = 13.0f
-                val bx = hx + cos(ang) * rad
-                val bz = hz + sin(ang) * rad
-                if (!isWater(bx, bz)) {
-                    list.add(RenderProp(bx, heightAt(bx, bz), bz, 1.0f, ang + 1.57f, kind = 9))
-                }
-            }
-            // Camo supply tents & ammo crate stacks behind HQ
-            val tent1X = hx - fx * 6.5f + rx * 4.5f
-            val tent1Z = hz - fz * 6.5f + rz * 4.5f
-            if (!isWater(tent1X, tent1Z)) {
-                list.add(RenderProp(tent1X, heightAt(tent1X, tent1Z), tent1Z, 1.08f, facingYaw + 0.15f, kind = 5))
-            }
-            val tent2X = hx - fx * 4.0f - rx * 7.2f
-            val tent2Z = hz - fz * 4.0f - rz * 7.2f
-            if (!isWater(tent2X, tent2Z)) {
-                list.add(RenderProp(tent2X, heightAt(tent2X, tent2Z), tent2Z, 0.92f, facingYaw - 0.3f, kind = 5))
-            }
-            // Ammo crate stacks
-            val crateSpots = arrayOf(
-                Pair(hx + rx * 5.8f + fx * 2.5f, hz + rz * 5.8f + fz * 2.5f),
-                Pair(hx - rx * 5.2f + fx * 3.8f, hz - rz * 5.2f + fz * 3.8f),
-                Pair(hx - fx * 2.5f - rx * 3.4f, hz - fz * 2.5f - rz * 3.4f)
-            )
-            for ((cx, cz) in crateSpots) {
-                if (!isWater(cx, cz)) {
-                    list.add(RenderProp(cx, heightAt(cx, cz), cz, 1.0f, facingYaw + rng.nextFloat() * 0.6f, kind = 6))
-                }
-            }
-            // Parked canvas supply trucks
-            val truckX = hx - fx * 7.4f - rx * 2.0f
-            val truckZ = hz - fz * 7.4f - rz * 2.0f
-            if (!isWater(truckX, truckZ)) {
-                list.add(RenderProp(truckX, heightAt(truckX, truckZ), truckZ, 1.0f, facingYaw + 0.4f, kind = 7))
+        // Supply tents & parked logistics behind player HQ (leave front clear for player's own walls!)
+        val hx = playerHqPos.first
+        val hz = playerHqPos.second
+        val campProps = listOf(
+            Triple(hx - 10.5f, hz + 8.5f, 5),
+            Triple(hx - 14.0f, hz + 3.0f, 5),
+            Triple(hx - 6.8f, hz + 10.5f, 7),
+            Triple(hx - 8.2f, hz + 4.2f, 6),
+            Triple(hx + 4.5f, hz + 9.2f, 6)
+        )
+        for ((px, pz, k) in campProps) {
+            if (!isWater(px, pz)) {
+                list.add(RenderProp(px, heightAt(px, pz), pz, 1.0f, -0.78f + rng.nextFloat() * 0.4f, kind = k))
             }
         }
 
-        addBaseFortifications(playerHqPos.first, playerHqPos.second, -0.78f)
-        addBaseFortifications(enemyHqPos.first, enemyHqPos.second, 2.35f)
+        // Zombie spawn hives (glowing infected nests, kind = 17)
+        for ((zx, zz) in zombieSpawnPositions) {
+            if (!isWater(zx, zz)) {
+                list.add(RenderProp(zx, heightAt(zx, zz), zz, 1.35f, rng.nextFloat() * 6.28f, kind = 17))
+                // Surrounding rubble & ruined barriers around each hive
+                for (k in 0 until 3) {
+                    val a = rng.nextFloat() * 6.28f
+                    val r = 6f + rng.nextFloat() * 6f
+                    val rx = zx + cos(a) * r
+                    val rz = zz + sin(a) * r
+                    if (!isWater(rx, rz)) {
+                        list.add(RenderProp(rx, heightAt(rx, rz), rz, 1.0f + rng.nextFloat() * 0.4f, a, kind = 11))
+                    }
+                }
+            }
+        }
 
-        // Strategic dugout trenches overlooking key approaches
+        // Abandoned City / Town Sectors: ruined houses (14), warehouses (15), concrete blocks (16), bunkers (2)
+        for (tc in townCenters) {
+            val offsets = listOf(
+                Triple(-12f, -10f, 14),
+                Triple(12f, -10f, 15),
+                Triple(-11f, 11f, 14),
+                Triple(13f, 11f, 14),
+                Triple(-20f, 2f, 15),
+                Triple(21f, -2f, 14),
+                Triple(0f, -18f, 14),
+                Triple(2f, 19f, 2)
+            )
+            for ((ox, oz, kind) in offsets) {
+                val tx = tc.first + ox + (rng.nextFloat() - 0.5f) * 3.5f
+                val tz = tc.second + oz + (rng.nextFloat() - 0.5f) * 3.5f
+                if (isWater(tx, tz) || isBridge(tx, tz)) continue
+                if (dist(tx, tz, playerHqPos.first, playerHqPos.second) < 28f) continue
+                if (flagPositions.any { dist(tx, tz, it.first, it.second) < 9.5f }) continue
+                val yaw = (rng.nextInt(4) * (PI.toFloat() * 0.5f)) + (rng.nextFloat() - 0.5f) * 0.08f
+                val sc = 0.95f + rng.nextFloat() * 0.35f
+                list.add(RenderProp(tx, heightAt(tx, tz), tz, sc, yaw, kind = kind))
+            }
+            // Concrete roadblocks & rubble scattered inside each town
+            repeat(8) {
+                val bx = tc.first + (rng.nextFloat() - 0.5f) * 34f
+                val bz = tc.second + (rng.nextFloat() - 0.5f) * 34f
+                if (!isWater(bx, bz) && !isBridge(bx, bz) && dist(bx, bz, playerHqPos.first, playerHqPos.second) > 22f) {
+                    val rk = if (rng.nextFloat() < 0.58f) 16 else 11
+                    list.add(RenderProp(bx, heightAt(bx, bz), bz, 0.85f + rng.nextFloat() * 0.4f, rng.nextFloat() * 6.28f, kind = rk))
+                }
+            }
+        }
+
+        // Strategic field bunkers & trenches overlooking main bridges & approaches
+        val bunkerSpots = listOf(
+            Pair(-26f, 22f), Pair(26f, -22f), Pair(-48f, -18f),
+            Pair(52f, 22f), Pair(-12f, -54f), Pair(44f, -46f)
+        )
+        for ((bx, bz) in bunkerSpots) {
+            if (!isWater(bx, bz) && !isBridge(bx, bz) && dist(bx, bz, playerHqPos.first, playerHqPos.second) > 22f) {
+                list.add(RenderProp(bx, heightAt(bx, bz), bz, 1.12f, rng.nextFloat() * 6.28f, kind = 2))
+            }
+        }
         val trenchSpots = listOf(
-            Triple(-14f, 8f, -0.55f),
-            Triple(14f, -8f, 2.55f),
-            Triple(-8f, -15f, 0.4f),
-            Triple(8f, 15f, -2.7f)
+            Triple(-22f, 12f, -0.55f), Triple(22f, -12f, 2.55f),
+            Triple(-16f, -38f, 0.4f), Triple(18f, 34f, -2.7f)
         )
         for ((tx, tz, tyaw) in trenchSpots) {
             if (!isWater(tx, tz) && !isBridge(tx, tz)) {
-                list.add(RenderProp(tx, heightAt(tx, tz), tz, 1.05f, tyaw, kind = 8))
+                list.add(RenderProp(tx, heightAt(tx, tz), tz, 1.1f, tyaw, kind = 8))
             }
         }
 
-        // Strategic concrete bunkers near flanks
-        val bunkerSpots = listOf(
-            Pair(-halfSize * 0.30f, halfSize * 0.16f),
-            Pair(halfSize * 0.30f, -halfSize * 0.16f),
-            Pair(-halfSize * 0.15f, -halfSize * 0.34f),
-            Pair(halfSize * 0.15f, halfSize * 0.34f)
-        )
-        for (spot in bunkerSpots) {
-            if (!isWater(spot.first, spot.second)) {
-                list.add(
-                    RenderProp(
-                        x = spot.first,
-                        y = heightAt(spot.first, spot.second),
-                        z = spot.second,
-                        scale = 1.08f,
-                        yaw = rng.nextFloat() * (PI.toFloat() * 2f),
-                        kind = 2
-                    )
-                )
-            }
-        }
-
-        // Limestone rock outcrop clusters on elevated ridges (echoing reference image!)
+        // Ridge boulders & limestone outcrops
         var rockPlaced = 0
         var rockAttempts = 0
-        while (rockPlaced < 34 && rockAttempts < 400) {
+        while (rockPlaced < 55 && rockAttempts < 700) {
             rockAttempts++
-            val rx = (rng.nextFloat() * 2f - 1f) * (halfSize - 5f)
-            val rz = (rng.nextFloat() * 2f - 1f) * (halfSize - 5f)
+            val rx = (rng.nextFloat() * 2f - 1f) * (halfSize - 8f)
+            val rz = (rng.nextFloat() * 2f - 1f) * (halfSize - 8f)
             val ry = heightAt(rx, rz)
-            if (isWater(rx, rz) || roadAt(rx, rz) > 0.18f) continue
-            if (ry < campaign.highGroundThreshold - 0.55f) continue
-            if (dist(rx, rz, playerHqPos.first, playerHqPos.second) < 15f) continue
-            if (dist(rx, rz, enemyHqPos.first, enemyHqPos.second) < 15f) continue
-            if (flagPositions.any { dist(rx, rz, it.first, it.second) < 5.5f }) continue
-            val sc = 0.85f + rng.nextFloat() * 1.15f
+            if (isWater(rx, rz) || isBridge(rx, rz) || roadAt(rx, rz) > 0.16f) continue
+            if (ry < campaign.highGroundThreshold - 0.8f) continue
+            if (dist(rx, rz, playerHqPos.first, playerHqPos.second) < 32f) continue
+            if (flagPositions.any { dist(rx, rz, it.first, it.second) < 9f }) continue
+            val sc = 1.0f + rng.nextFloat() * 1.4f
             list.add(RenderProp(rx, ry, rz, sc, rng.nextFloat() * 6.28f, kind = 3))
-            // Secondary companion boulder
-            if (rng.nextFloat() < 0.65f) {
-                val ox = rx + (rng.nextFloat() - 0.5f) * 2.4f
-                val oz = rz + (rng.nextFloat() - 0.5f) * 2.4f
-                if (!isWater(ox, oz) && roadAt(ox, oz) < 0.18f) {
-                    list.add(RenderProp(ox, heightAt(ox, oz), oz, sc * 0.58f, rng.nextFloat() * 6.28f, kind = 3))
-                }
-            }
             rockPlaced++
         }
 
-        // Swaying pine/palm trees avoiding roads, water, HQ, and flags
-        var attempts = 0
+        // Dense clustered forest zones (pine & oak groves, palm oases on desert)
         var placed = 0
-        while (placed < campaign.treeDensity && attempts < 1100) {
+        var attempts = 0
+        val maxTrees = campaign.treeDensity
+        while (placed < maxTrees && attempts < maxTrees * 14) {
             attempts++
-            val x = (rng.nextFloat() * 2f - 1f) * (halfSize - 4f)
-            val z = (rng.nextFloat() * 2f - 1f) * (halfSize - 4f)
-            if (isWater(x, z) || isBridge(x, z) || roadAt(x, z) > 0.22f) continue
-            if (dist(x, z, playerHqPos.first, playerHqPos.second) < 14.5f) continue
-            if (dist(x, z, enemyHqPos.first, enemyHqPos.second) < 14.5f) continue
-            if (flagPositions.any { dist(x, z, it.first, it.second) < 6.5f }) continue
-            if (list.any { dist(x, z, it.x, it.z) < 2.8f }) continue
+            val useCluster = rng.nextFloat() < 0.78f
+            val x: Float
+            val z: Float
+            if (useCluster) {
+                val fc = forestCenters[rng.nextInt(forestCenters.size)]
+                val ang = rng.nextFloat() * 6.283f
+                val rad = rng.nextFloat() * 48f
+                x = (fc.first + cos(ang) * rad).coerceIn(-halfSize + 6f, halfSize - 6f)
+                z = (fc.second + sin(ang) * rad).coerceIn(-halfSize + 6f, halfSize - 6f)
+            } else {
+                x = (rng.nextFloat() * 2f - 1f) * (halfSize - 8f)
+                z = (rng.nextFloat() * 2f - 1f) * (halfSize - 8f)
+            }
+            if (isWater(x, z) || isBridge(x, z) || roadAt(x, z) > 0.18f) continue
+            if (dist(x, z, playerHqPos.first, playerHqPos.second) < 30f) continue
+            if (townCenters.any { dist(x, z, it.first, it.second) < 22f }) continue
+            if (flagPositions.any { dist(x, z, it.first, it.second) < 10f }) continue
+            if (zombieSpawnPositions.any { dist(x, z, it.first, it.second) < 8f }) continue
+            if (list.any { (it.kind == 0 || it.kind == 10 || it.kind == 1) && dist(x, z, it.x, it.z) < 5.8f }) continue
 
-            val kind = if (campaign.isDesert) 1 else if (rng.nextFloat() < 0.34f) 10 else 0
+            val kind = if (campaign.isDesert) 1 else if (rng.nextFloat() < 0.36f) 10 else 0
             list.add(
                 RenderProp(
                     x = x,
                     y = heightAt(x, z),
                     z = z,
-                    scale = 0.85f + rng.nextFloat() * 0.68f,
+                    scale = 1.0f + rng.nextFloat() * 0.85f,
                     yaw = rng.nextFloat() * (PI.toFloat() * 2f),
                     kind = kind
                 )
@@ -390,51 +446,30 @@ class TerrainMap(val campaign: CampaignDef) {
             placed++
         }
 
-        // Scattered rubble / small boulder clusters (kind = 11)
-        var rubblePlaced = 0
-        var rAtt = 0
-        while (rubblePlaced < 28 && rAtt < 320) {
-            rAtt++
-            val rx = (rng.nextFloat() * 2f - 1f) * (halfSize - 5f)
-            val rz = (rng.nextFloat() * 2f - 1f) * (halfSize - 5f)
-            if (isWater(rx, rz) || isBridge(rx, rz) || roadAt(rx, rz) > 0.25f) continue
-            if (dist(rx, rz, playerHqPos.first, playerHqPos.second) < 12f) continue
-            if (dist(rx, rz, enemyHqPos.first, enemyHqPos.second) < 12f) continue
-            list.add(RenderProp(rx, heightAt(rx, rz), rz, 0.7f + rng.nextFloat() * 0.75f, rng.nextFloat() * 6.28f, kind = 11))
-            rubblePlaced++
-        }
-
-        // Reflective muddy rainwater puddles along roadsides & low valleys (kind = 12, non-desert)
+        // Reflective puddles along valley roads (non-desert)
         if (!campaign.isDesert) {
             var puddles = 0
             var pAtt = 0
-            while (puddles < 16 && pAtt < 350) {
+            while (puddles < 24 && pAtt < 450) {
                 pAtt++
-                val px = (rng.nextFloat() * 2f - 1f) * (halfSize - 6f)
-                val pz = (rng.nextFloat() * 2f - 1f) * (halfSize - 6f)
+                val px = (rng.nextFloat() * 2f - 1f) * (halfSize - 12f)
+                val pz = (rng.nextFloat() * 2f - 1f) * (halfSize - 12f)
                 val py = heightAt(px, pz)
-                if (isWater(px, pz) || isBridge(px, pz) || py > 1.85f || py < campaign.waterLevel + 0.35f) continue
+                if (isWater(px, pz) || isBridge(px, pz) || py > 2.2f || py < campaign.waterLevel + 0.4f) continue
                 val (_, ny, _) = normalAt(px, pz)
                 if (ny < 0.94f) continue
-                if (dist(px, pz, playerHqPos.first, playerHqPos.second) < 10f) continue
-                if (dist(px, pz, enemyHqPos.first, enemyHqPos.second) < 10f) continue
-                list.add(RenderProp(px, py + 0.03f, pz, 1.35f + rng.nextFloat() * 1.4f, rng.nextFloat() * 6.28f, kind = 12))
+                if (dist(px, pz, playerHqPos.first, playerHqPos.second) < 20f) continue
+                list.add(RenderProp(px, py + 0.03f, pz, 1.8f + rng.nextFloat() * 2.0f, rng.nextFloat() * 6.28f, kind = 12))
                 puddles++
             }
         }
 
-        // Rural wooden fences near flanks & supply road borders (kind = 13)
-        val fenceSpots = listOf(
-            Triple(-halfSize * 0.45f, halfSize * 0.25f, 0.42f),
-            Triple(-halfSize * 0.40f, halfSize * 0.29f, 0.42f),
-            Triple(halfSize * 0.45f, -halfSize * 0.25f, -2.72f),
-            Triple(halfSize * 0.40f, -halfSize * 0.29f, -2.72f),
-            Triple(-halfSize * 0.22f, halfSize * 0.42f, 0.12f),
-            Triple(halfSize * 0.22f, -halfSize * 0.42f, 0.12f)
-        )
-        for ((fx, fz, fyaw) in fenceSpots) {
-            if (!isWater(fx, fz) && !isBridge(fx, fz) && roadAt(fx, fz) < 0.2f) {
-                list.add(RenderProp(fx, heightAt(fx, fz), fz, 1.05f, fyaw, kind = 13))
+        // Rural wooden fences flanking approach roads
+        for (i in -3..3) {
+            val fx = i * 24f
+            val fz = halfSize * 0.18f + (i % 2) * 8f
+            if (!isWater(fx, fz) && !isBridge(fx, fz) && roadAt(fx, fz) < 0.2f && dist(fx, fz, playerHqPos.first, playerHqPos.second) > 22f) {
+                list.add(RenderProp(fx, heightAt(fx, fz), fz, 1.2f, 0.22f, kind = 13))
             }
         }
 
@@ -443,48 +478,55 @@ class TerrainMap(val campaign: CampaignDef) {
 
     private fun buildGrassInstances(): List<GrassInstance> {
         val rng = Random(campaign.id.ordinal * 9187 + 1337)
-        val targetCount = if (campaign.isDesert) 420 else 1600
+        val targetCount = if (campaign.isDesert) 620 else 2100
         val result = ArrayList<GrassInstance>(targetCount)
         val treePositions = props.filter { it.kind == 0 || it.kind == 10 || it.kind == 1 }
         var attempts = 0
         while (result.size < targetCount && attempts < targetCount * 6) {
             attempts++
-            // 30% chance to cluster near a tree/forest edge for lush realism
-            val nearTree = treePositions.isNotEmpty() && rng.nextFloat() < 0.30f
+            val nearTree = treePositions.isNotEmpty() && rng.nextFloat() < 0.45f
+            val nearBase = rng.nextFloat() < 0.18f
             val x: Float
             val z: Float
-            if (nearTree) {
-                val tree = treePositions[rng.nextInt(treePositions.size)]
-                val ang = rng.nextFloat() * 6.283f
-                val rad = 1.2f + rng.nextFloat() * 4.5f
-                x = (tree.x + cos(ang) * rad).coerceIn(-halfSize + 2f, halfSize - 2f)
-                z = (tree.z + sin(ang) * rad).coerceIn(-halfSize + 2f, halfSize - 2f)
-            } else {
-                x = (rng.nextFloat() * 2f - 1f) * (halfSize - 2.5f)
-                z = (rng.nextFloat() * 2f - 1f) * (halfSize - 2.5f)
+            when {
+                nearTree -> {
+                    val tree = treePositions[rng.nextInt(treePositions.size)]
+                    val ang = rng.nextFloat() * 6.283f
+                    val rad = 2.0f + rng.nextFloat() * 9.5f
+                    x = (tree.x + cos(ang) * rad).coerceIn(-halfSize + 4f, halfSize - 4f)
+                    z = (tree.z + sin(ang) * rad).coerceIn(-halfSize + 4f, halfSize - 4f)
+                }
+                nearBase -> {
+                    val ang = rng.nextFloat() * 6.283f
+                    val rad = 18f + rng.nextFloat() * 44f
+                    x = (playerHqPos.first + cos(ang) * rad).coerceIn(-halfSize + 4f, halfSize - 4f)
+                    z = (playerHqPos.second + sin(ang) * rad).coerceIn(-halfSize + 4f, halfSize - 4f)
+                }
+                else -> {
+                    x = (rng.nextFloat() * 2f - 1f) * (halfSize - 5f)
+                    z = (rng.nextFloat() * 2f - 1f) * (halfSize - 5f)
+                }
             }
             if (isWater(x, z) || isBridge(x, z)) continue
-            val r = roadAt(x, z)
-            if (r > 0.35f) continue
+            if (roadAt(x, z) > 0.35f) continue
             val y = heightAt(x, z)
-            if (y < campaign.waterLevel + 0.14f) continue
+            if (y < campaign.waterLevel + 0.16f) continue
             val (_, ny, _) = normalAt(x, z)
-            if (ny < 0.78f) continue // avoid sheer vertical cliffs
-            if (dist(x, z, playerHqPos.first, playerHqPos.second) < 7.8f) continue
-            if (dist(x, z, enemyHqPos.first, enemyHqPos.second) < 7.8f) continue
+            if (ny < 0.78f) continue
+            if (dist(x, z, playerHqPos.first, playerHqPos.second) < 12f) continue
 
             val kindRoll = rng.nextFloat()
             val kind = when {
                 campaign.isDesert -> if (kindRoll < 0.78f) 0 else 2
-                nearTree && kindRoll < 0.45f -> 1 // ferns under trees
-                kindRoll < 0.16f -> 2 // lush bushes
-                kindRoll < 0.30f -> 1 // ferns
-                else -> 0 // grass tufts
+                nearTree && kindRoll < 0.45f -> 1
+                kindRoll < 0.18f -> 2
+                kindRoll < 0.32f -> 1
+                else -> 0
             }
             val scaleBase = when (kind) {
-                2 -> 1.15f + rng.nextFloat() * 0.75f
-                1 -> 0.80f + rng.nextFloat() * 0.45f
-                else -> 0.58f + rng.nextFloat() * 0.58f
+                2 -> 1.3f + rng.nextFloat() * 0.9f
+                1 -> 0.9f + rng.nextFloat() * 0.55f
+                else -> 0.68f + rng.nextFloat() * 0.65f
             }
             val tintVar = 0.82f + rng.nextFloat() * 0.32f
             val cr: Float
@@ -580,7 +622,7 @@ class TerrainMap(val campaign: CampaignDef) {
     fun isHighGround(x: Float, z: Float): Boolean = heightAt(x, z) >= campaign.highGroundThreshold
 
     fun isPassable(x: Float, z: Float): Boolean {
-        if (abs(x) > halfSize - 2.2f || abs(z) > halfSize - 2.2f) return false
+        if (abs(x) > halfSize - 3.0f || abs(z) > halfSize - 3.0f) return false
         return !isWater(x, z)
     }
 }

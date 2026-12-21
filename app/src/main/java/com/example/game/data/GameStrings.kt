@@ -141,14 +141,23 @@ object GameStrings {
         UnitType.KATYUSHA -> if (lang == AppLanguage.AR) "كاتيوشا" else "Katyusha"
         UnitType.COMMANDER -> if (lang == AppLanguage.AR) "عربة قيادة" else "Commander"
         UnitType.SPECIAL_HEAVY -> specialUnitName(nation, lang)
+        UnitType.ZOMBIE_WALKER -> if (lang == AppLanguage.AR) "زومبي زاحف" else "Walker"
+        UnitType.ZOMBIE_RUNNER -> if (lang == AppLanguage.AR) "زومبي راكض" else "Runner"
+        UnitType.ZOMBIE_BRUTE -> if (lang == AppLanguage.AR) "وحش مدرع" else "Armored Brute"
+        UnitType.ZOMBIE_BOSS -> if (lang == AppLanguage.AR) "زعيم طافر" else "Mutant Boss"
     }
 
     fun buildingName(type: BuildingType, lang: AppLanguage): String = when (type) {
         BuildingType.HQ -> if (lang == AppLanguage.AR) "القيادة" else "HQ"
-        BuildingType.TANK_FACTORY -> if (lang == AppLanguage.AR) "مصنع دبابات" else "Factory"
+        BuildingType.BARRACKS -> if (lang == AppLanguage.AR) "ثكنة مشاة" else "Barracks"
+        BuildingType.TANK_FACTORY -> if (lang == AppLanguage.AR) "مصنع دبابات" else "Tank Factory"
         BuildingType.SUPPLY_DEPOT -> if (lang == AppLanguage.AR) "مستودع إمداد" else "Supply Depot"
+        BuildingType.CONCRETE_WALL -> if (lang == AppLanguage.AR) "ساتر خرساني" else "Concrete Wall"
+        BuildingType.SANDBAG_BUNKER -> if (lang == AppLanguage.AR) "سواتر رملية" else "Sandbag Bunker"
+        BuildingType.ARMORED_GATE -> if (lang == AppLanguage.AR) "بوابة قاعدة" else "Armored Gate"
+        BuildingType.WATCHTOWER -> if (lang == AppLanguage.AR) "برج مراقبة" else "Watchtower"
         BuildingType.MG_TURRET -> if (lang == AppLanguage.AR) "برج رشاش" else "MG Turret"
-        BuildingType.AT_TURRET -> if (lang == AppLanguage.AR) "مدفع م.د" else "AT Turret"
+        BuildingType.AT_TURRET -> if (lang == AppLanguage.AR) "مدفع ثقيل" else "Heavy Cannon"
         BuildingType.MINEFIELD -> if (lang == AppLanguage.AR) "حقل ألغام" else "Minefield"
     }
 
@@ -363,4 +372,17 @@ object GameStrings {
 
     fun playOffline(lang: AppLanguage): String =
         if (lang == AppLanguage.AR) "متابعة بدون تسجيل" else "Continue Offline"
+
+    fun waveWarning(wave: Int, isBoss: Boolean, lang: AppLanguage): String = when {
+        isBoss && lang == AppLanguage.AR -> "تحذير! موجة زعيم طافر #$wave قادمة!"
+        isBoss -> "WARNING! MUTANT BOSS WAVE #$wave!"
+        lang == AppLanguage.AR -> "تحذير! موجة زومبي #$wave تقترب!"
+        else -> "ALERT! ZOMBIE WAVE #$wave INCOMING!"
+    }
+
+    fun waveActiveLabel(wave: Int, total: Int, zombies: Int, lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "موجة $wave/$total • زومبي: $zombies" else "Wave $wave/$total • Zombies: $zombies"
+
+    fun snapHint(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "التقاط تلقائي للسواتر والبوابات" else "Auto-snap walls & gates"
 }

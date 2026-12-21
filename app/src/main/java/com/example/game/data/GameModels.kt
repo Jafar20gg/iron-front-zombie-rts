@@ -59,7 +59,8 @@ enum class UnitType(
     val isArtillery: Boolean = false,
     val isCommander: Boolean = false,
     val isSpecialHeavy: Boolean = false,
-    val isScout: Boolean = false
+    val isScout: Boolean = false,
+    val isZombie: Boolean = false
 ) {
     INFANTRY_AT(isInfantry = true),
     SCOUT_TRUCK(isScout = true),
@@ -67,13 +68,27 @@ enum class UnitType(
     MEDIUM_TANK,
     KATYUSHA(isArtillery = true),
     COMMANDER(isCommander = true),
-    SPECIAL_HEAVY(isSpecialHeavy = true)
+    SPECIAL_HEAVY(isSpecialHeavy = true),
+    ZOMBIE_WALKER(isInfantry = true, isZombie = true),
+    ZOMBIE_RUNNER(isInfantry = true, isZombie = true),
+    ZOMBIE_BRUTE(isZombie = true),
+    ZOMBIE_BOSS(isSpecialHeavy = true, isZombie = true)
 }
 
-enum class BuildingType(val isTurret: Boolean = false, val isMine: Boolean = false) {
+enum class BuildingType(
+    val isTurret: Boolean = false,
+    val isMine: Boolean = false,
+    val isWall: Boolean = false,
+    val isGate: Boolean = false
+) {
     HQ,
+    BARRACKS,
     TANK_FACTORY,
     SUPPLY_DEPOT,
+    CONCRETE_WALL(isWall = true),
+    SANDBAG_BUNKER(isWall = true),
+    ARMORED_GATE(isWall = true, isGate = true),
+    WATCHTOWER(isTurret = true),
     MG_TURRET(isTurret = true),
     AT_TURRET(isTurret = true),
     MINEFIELD(isMine = true)
@@ -376,7 +391,7 @@ data class RenderProp(
     val z: Float,
     val scale: Float,
     val yaw: Float,
-    val kind: Int // 0=pine, 1=palm, 2=bunker, 3=rock, 4=sandbag wall, 5=camo tent, 6=ammo crates, 7=supply truck, 8=trench, 9=barbed wire, 10=oak, 11=rubble, 12=puddle, 13=fence
+    val kind: Int // 0=pine, 1=palm, 2=bunker, 3=rock, 4=sandbag wall, 5=camo tent, 6=ammo crates, 7=supply truck, 8=trench, 9=barbed wire, 10=oak, 11=rubble, 12=puddle, 13=fence, 14=ruined house, 15=ruined warehouse, 16=concrete block, 17=zombie hive
 )
 
 data class GrassInstance(
@@ -502,7 +517,14 @@ data class HudSnapshot(
     val factoryCount: Int = 1,
     val playerHqHpRatio: Float = 1f,
     val enemyHqHpRatio: Float = 1f,
-    val hasNotification: String? = null
+    val hasNotification: String? = null,
+    val waveNumber: Int = 1,
+    val totalWaves: Int = 8,
+    val waveTimer: Float = 0f,
+    val waveActive: Boolean = false,
+    val waveWarningActive: Boolean = false,
+    val zombiesAlive: Int = 0,
+    val bossAlive: Boolean = false
 )
 
 data class ProjectedItem(

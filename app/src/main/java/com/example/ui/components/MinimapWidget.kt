@@ -66,7 +66,7 @@ fun MinimapWidget(
             val h = size.height
             val c = terrain.campaign
 
-            val step = 18
+            val step = 28
             val cellW = w / step
             val cellH = h / step
             for (gz in 0 until step) {
@@ -93,6 +93,19 @@ fun MinimapWidget(
                 ((wz / half) * 0.5f + 0.5f) * h
             )
 
+            // Ruined town sectors
+            for ((tx, tz) in terrain.townCenters) {
+                val p = toScreen(tx, tz)
+                drawRect(Color(0x99707476), Offset(p.x - 5.5f, p.y - 5.5f), Size(11f, 11f))
+            }
+
+            // Zombie spawn hives (glowing toxic red-green beacons)
+            for ((zx, zz) in terrain.zombieSpawnPositions) {
+                val p = toScreen(zx, zz)
+                drawCircle(Color(0xAA111A0E), 4.6f, p)
+                drawCircle(Color(0xFF7BE842), 3.0f, p)
+            }
+
             for (f in snapshot.flags) {
                 val p = toScreen(f.x, f.z)
                 val col = when (f.owner) {
@@ -100,28 +113,34 @@ fun MinimapWidget(
                     Team.ENEMY -> EnemyCrimson
                     Team.NEUTRAL -> TacticalAmber
                 }
-                drawCircle(Color.Black, 4.5f, p)
-                drawCircle(col, 3.2f, p)
+                drawCircle(Color.Black, 4.0f, p)
+                drawCircle(col, 2.8f, p)
             }
 
             for (b in snapshot.buildings) {
                 if (!b.revealed) continue
                 val p = toScreen(b.x, b.z)
                 val col = if (b.team == Team.PLAYER) FriendlyEmerald else EnemyCrimson
-                drawRect(col, Offset(p.x - 2.6f, p.y - 2.6f), Size(5.2f, 5.2f))
+                val sz = if (b.type.isWall) 2.8f else 4.8f
+                drawRect(col, Offset(p.x - sz * 0.5f, p.y - sz * 0.5f), Size(sz, sz))
             }
 
             for (u in snapshot.units) {
                 val p = toScreen(u.x, u.z)
-                val col = if (u.team == Team.PLAYER) Color(0xFF8FF0A4) else Color(0xFFFF7A6B)
-                drawCircle(col, if (u.selected) 2.8f else 2.0f, p)
+                val isBoss = u.type == com.example.game.data.UnitType.ZOMBIE_BOSS
+                val col = when {
+                    u.team == Team.PLAYER -> Color(0xFF8FF0A4)
+                    isBoss -> Color(0xFFA0FF55)
+                    else -> Color(0xFFFF6B5B)
+                }
+                drawCircle(col, if (isBoss) 4.0f else if (u.selected) 2.8f else 1.8f, p)
             }
 
-            // Live scaled camera viewport rectangle
-            val zoomFrac = (camDistance / 42f).coerceIn(0.45f, 1.85f)
+            // Live scaled camera viewport rectangle for the giant map
+            val zoomFrac = (camDistance / (half * 0.55f)).coerceIn(0.14f, 0.85f)
             val cp = toScreen(camTargetX, camTargetZ)
-            val boxW = w * 0.28f * zoomFrac
-            val boxH = h * 0.20f * zoomFrac
+            val boxW = (w * zoomFrac * 0.92f).coerceAtLeast(10f)
+            val boxH = (h * zoomFrac * 0.65f).coerceAtLeast(7f)
             drawRect(
                 color = TacticalAmber.copy(alpha = 0.14f),
                 topLeft = Offset(cp.x - boxW * 0.5f, cp.y - boxH * 0.5f),

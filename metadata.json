@@ -1,0 +1,6 @@
+{
+  "name": "Iron Front",
+  "description": "3D World War II Real-Time Strategy tank battle game with 9 nations, 4 campaign maps, adaptive AI, Arabic RTL and English HUD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

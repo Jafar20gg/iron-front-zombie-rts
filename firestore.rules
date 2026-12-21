@@ -1,0 +1,220 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidNation(val) {
+      return val is string && val in [
+        'USA',
+        'UK',
+        'FRANCE',
+        'RUSSIA',
+        'GERMANY',
+        'JAPAN',
+        'HUNGARY',
+        'ROMANIA',
+        'CZECHOSLOVAKIA'
+      ];
+    }
+
+    function isValidCampaign(val) {
+      return val is string && val in ['NORMANDY', 'KURSK', 'NORTH_AFRICA', 'FINAL_SIEGE'];
+    }
+
+    function isValidDifficulty(val) {
+      return val is string && val in ['BEGINNER', 'BALANCED', 'HARDCORE'];
+    }
+
+    function isValidAdaptationMode(val) {
+      return val is string && val in [
+        'BALANCED_PUSH',
+        'ANTI_TANK_WALL',
+        'ANTI_INFANTRY_BARRAGE',
+        'SKIRMISH_FLANK',
+        'SIEGE_COUNTER'
+      ];
+    }
+
+    function isValidCommanderProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.language is string && data.language in ['AR', 'EN'] &&
+             data.muted is bool &&
+             data.edgeScroll is bool &&
+             isValidNation(data.favoriteNation) &&
+             isValidCampaign(data.lastCampaign) &&
+             isValidDifficulty(data.lastDifficulty) &&
+             data.totalBattles is int && data.totalBattles >= 0 && data.totalBattles <= 1000000 &&
+             data.totalVictories is int && data.totalVictories >= 0 && data.totalVictories <= 1000000 &&
+             data.totalVictories <= data.totalBattles &&
+             data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 100000000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBattleRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isValidNation(data.nationId) &&
+             isValidNation(data.enemyNationId) &&
+             isValidCampaign(data.campaignId) &&
+             isValidDifficulty(data.difficulty) &&
+             data.victory is bool &&
+             data.kills is int && data.kills >= 0 && data.kills <= 100000 &&
+             data.losses is int && data.losses >= 0 && data.losses <= 100000 &&
+             data.enemyBuildingsDestroyed is int && data.enemyBuildingsDestroyed >= 0 && data.enemyBuildingsDestroyed <= 10000 &&
+             data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 86400 &&
+             data.airstrikesCalled is int && data.airstrikesCalled >= 0 && data.airstrikesCalled <= 10000 &&
+             data.flagsCaptured is int && data.flagsCaptured >= 0 && data.flagsCaptured <= 1000 &&
+             isValidAdaptationMode(data.aiAdaptationMode) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // Per-user commander profile & preferences
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'displayName',
+                         'language',
+                         'muted',
+                         'edgeScroll',
+                         'favoriteNation',
+                         'lastCampaign',
+                         'lastDifficulty',
+                         'totalBattles',
+                         'totalVictories',
+                         'totalKills',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'displayName',
+                         'language',
+                         'muted',
+                         'edgeScroll',
+                         'favoriteNation',
+                         'lastCampaign',
+                         'lastDifficulty',
+                         'totalBattles',
+                         'totalVictories',
+                         'totalKills',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       isValidCommanderProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidCommanderProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Update preferences & display name
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName',
+                           'language',
+                           'muted',
+                           'edgeScroll',
+                           'favoriteNation',
+                           'lastCampaign',
+                           'lastDifficulty',
+                           'updatedAt'
+                         ]) ||
+                         // Action: Increment aggregate battle stats
+                         (
+                           incoming().totalBattles >= existing().totalBattles &&
+                           incoming().totalVictories >= existing().totalVictories &&
+                           incoming().totalKills >= existing().totalKills &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'totalBattles',
+                             'totalVictories',
+                             'totalKills',
+                             'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // Immutable per-user battle records subcollection
+      match /battles/{battleId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(battleId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(battleId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'nationId',
+                           'enemyNationId',
+                           'campaignId',
+                           'difficulty',
+                           'victory',
+                           'kills',
+                           'losses',
+                           'enemyBuildingsDestroyed',
+                           'elapsedSeconds',
+                           'airstrikesCalled',
+                           'flagsCaptured',
+                           'aiAdaptationMode',
+                           'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'nationId',
+                           'enemyNationId',
+                           'campaignId',
+                           'difficulty',
+                           'victory',
+                           'kills',
+                           'losses',
+                           'enemyBuildingsDestroyed',
+                           'elapsedSeconds',
+                           'airstrikesCalled',
+                           'flagsCaptured',
+                           'aiAdaptationMode',
+                           'createdAt'
+                         ]) &&
+                         isValidBattleRecord(incoming(), userId);
+
+        // Battle history entries are immutable once written
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(battleId) && isOwner(userId);
+      }
+    }
+  }
+}

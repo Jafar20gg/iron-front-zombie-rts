@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "CommanderProfile": {
+      "title": "CommanderProfile",
+      "description": "Authenticated commander preferences and aggregate battlefield career stats.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Commander display name (1 to 60 characters)."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["AR", "EN"],
+          "description": "Preferred UI language code."
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "Whether game sound effects are muted."
+        },
+        "edgeScroll": {
+          "type": "boolean",
+          "description": "Whether desktop edge-scroll camera movement is enabled."
+        },
+        "favoriteNation": {
+          "type": "string",
+          "enum": [
+            "USA",
+            "UK",
+            "FRANCE",
+            "RUSSIA",
+            "GERMANY",
+            "JAPAN",
+            "HUNGARY",
+            "ROMANIA",
+            "CZECHOSLOVAKIA"
+          ],
+          "description": "Last selected playable nation."
+        },
+        "lastCampaign": {
+          "type": "string",
+          "enum": ["NORMANDY", "KURSK", "NORTH_AFRICA", "FINAL_SIEGE"],
+          "description": "Last selected campaign map."
+        },
+        "lastDifficulty": {
+          "type": "string",
+          "enum": ["BEGINNER", "BALANCED", "HARDCORE"],
+          "description": "Last selected AI difficulty."
+        },
+        "totalBattles": {
+          "type": "integer",
+          "description": "Total completed battles."
+        },
+        "totalVictories": {
+          "type": "integer",
+          "description": "Total battles won."
+        },
+        "totalKills": {
+          "type": "integer",
+          "description": "Cumulative enemy units destroyed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "language",
+        "muted",
+        "edgeScroll",
+        "favoriteNation",
+        "lastCampaign",
+        "lastDifficulty",
+        "totalBattles",
+        "totalVictories",
+        "totalKills",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BattleRecord": {
+      "title": "BattleRecord",
+      "description": "Immutable completed RTS match log owned by a single commander.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "nationId": {
+          "type": "string",
+          "enum": [
+            "USA",
+            "UK",
+            "FRANCE",
+            "RUSSIA",
+            "GERMANY",
+            "JAPAN",
+            "HUNGARY",
+            "ROMANIA",
+            "CZECHOSLOVAKIA"
+          ],
+          "description": "Player nation played in this battle."
+        },
+        "enemyNationId": {
+          "type": "string",
+          "enum": [
+            "USA",
+            "UK",
+            "FRANCE",
+            "RUSSIA",
+            "GERMANY",
+            "JAPAN",
+            "HUNGARY",
+            "ROMANIA",
+            "CZECHOSLOVAKIA"
+          ],
+          "description": "Enemy AI nation fought in this battle."
+        },
+        "campaignId": {
+          "type": "string",
+          "enum": ["NORMANDY", "KURSK", "NORTH_AFRICA", "FINAL_SIEGE"],
+          "description": "Campaign battlefield map."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["BEGINNER", "BALANCED", "HARDCORE"],
+          "description": "AI difficulty tier."
+        },
+        "victory": {
+          "type": "boolean",
+          "description": "True if the player destroyed the enemy HQ."
+        },
+        "kills": {
+          "type": "integer",
+          "description": "Enemy units destroyed."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Friendly units lost."
+        },
+        "enemyBuildingsDestroyed": {
+          "type": "integer",
+          "description": "Enemy structures destroyed."
+        },
+        "elapsedSeconds": {
+          "type": "integer",
+          "description": "Battle duration in whole seconds."
+        },
+        "airstrikesCalled": {
+          "type": "integer",
+          "description": "Number of airstrike sorties deployed."
+        },
+        "flagsCaptured": {
+          "type": "integer",
+          "description": "Number of strategic flags captured."
+        },
+        "aiAdaptationMode": {
+          "type": "string",
+          "enum": [
+            "BALANCED_PUSH",
+            "ANTI_TANK_WALL",
+            "ANTI_INFANTRY_BARRAGE",
+            "SKIRMISH_FLANK",
+            "SIEGE_COUNTER"
+          ],
+          "description": "Final adaptive AI stance observed during battle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Match completion server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "nationId",
+        "enemyNationId",
+        "campaignId",
+        "difficulty",
+        "victory",
+        "kills",
+        "losses",
+        "enemyBuildingsDestroyed",
+        "elapsedSeconds",
+        "airstrikesCalled",
+        "flagsCaptured",
+        "aiAdaptationMode",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/CommanderProfile"
+      },
+      "description": "Per-user commander profile, preferences, and aggregate career stats."
+    },
+    "/users/{userId}/battles/{battleId}": {
+      "schema": {
+        "$ref": "#/entities/BattleRecord"
+      },
+      "description": "Per-user immutable battle history records ordered by completion time."
+    }
+  }
+}

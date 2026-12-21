@@ -15,6 +15,55 @@ object PbrShaders {
         void main() {}
     """
 
+    // ---- Ultra-Compatible Fallback Lit Shader (used only if PBR_FS fails to compile on a GPU) ----
+    const val FALLBACK_VS = """#version 300 es
+        layout(location=0) in vec3 aPos;
+        layout(location=1) in vec3 aNorm;
+        layout(location=2) in vec2 aUv;
+        layout(location=3) in vec3 aCol;
+
+        uniform mat4 uMvp;
+        uniform mat4 uModel;
+        out vec3 vNormal;
+        out vec2 vUv;
+        out vec3 vCol;
+
+        void main() {
+            vNormal = normalize(mat3(uModel) * aNorm);
+            vUv = aUv;
+            vCol = aCol;
+            gl_Position = uMvp * vec4(aPos, 1.0);
+        }
+    """
+
+    const val FALLBACK_FS = """#version 300 es
+        precision mediump float;
+        in vec3 vNormal;
+        in vec2 vUv;
+        in vec3 vCol;
+
+        uniform vec3 uSunDir;
+        uniform vec3 uTint;
+        uniform float uAlpha;
+        uniform sampler2D uTex;
+        uniform int uUseTex;
+        uniform int uShaderMode;
+        out vec4 fragColor;
+
+        void main() {
+            vec3 N = length(vNormal) > 0.0001 ? normalize(vNormal) : vec3(0.0, 1.0, 0.0);
+            vec3 base = vCol * uTint;
+            if (uUseTex == 1) {
+                vec4 ts = texture(uTex, vUv);
+                if (uShaderMode == 2 && ts.a < 0.38) discard;
+                base *= mix(vec3(1.0), ts.rgb, 0.72);
+            }
+            float ndl = max(dot(N, normalize(uSunDir)), 0.0);
+            vec3 lit = base * (0.46 + ndl * 0.68);
+            fragColor = vec4(clamp(lit, 0.0, 1.0), uAlpha);
+        }
+    """
+
     // ---- Main Cook-Torrance GGX PBR + Terrain Splatting + Foliage Wind Shader ----
     // uShaderMode: 0 = Standard PBR, 1 = Multi-layer Terrain, 2 = Swaying Cutout Foliage
     const val PBR_VS = """#version 300 es
@@ -248,7 +297,7 @@ object PbrShaders {
             }
 
             // Convert albedo from sRGB-ish to linear working space for physically plausible lighting
-            albedo = pow(max(albedo, vec3(0.0)), vec3(2.15));
+            albedo = pow(max(albedo, vec3(0.0)), vec3(1.95));
 
             vec3 V = normalize(uCamPos - vWorldPos);
             vec3 L = normalize(uSunDir);
@@ -265,41 +314,41 @@ object PbrShaders {
             vec3 F = fresnelSchlick(hdv, F0);
 
             vec3 kD = (1.0 - F) * (1.0 - metallic);
-            vec3 spec = (D * G * F) / max(4.0 * ndv * ndl, 0.001);
+            vec3 spec = clamp((D * G * F) / max(4.0 * ndv * ndl, 0.001), vec3(0.0), vec3(1.8));
 
             float shadow = (uUseShadow == 1) ? calcShadow(vShadowCoord, ndl) : 0.0;
-            vec3 directSun = (kD * albedo / PI + spec) * uSunColor * ndl * (1.0 - shadow * 0.72);
+            vec3 directSun = (kD * albedo * 0.96 + spec * 0.65) * uSunColor * ndl * (1.0 - shadow * 0.56);
 
             // Foliage warm subsurface wrap scattering when backlit by sun
             if (uShaderMode == 2) {
                 float wrap = max(0.0, dot(N, L) * 0.5 + 0.5);
-                directSun += albedo * uSunColor * wrap * 0.24 * (1.0 - shadow * 0.45);
+                directSun += albedo * uSunColor * wrap * 0.22 * (1.0 - shadow * 0.45);
             }
 
-            // Hemisphere sky/ground ambient + subtle cool sky bounce reflection
+            // Rich hemisphere sky/ground ambient (clear contrast without dark crush or whiteout)
             float hemi = N.y * 0.5 + 0.5;
-            vec3 skyAmb = vec3(0.32, 0.38, 0.46);
-            vec3 gndAmb = vec3(0.16, 0.13, 0.09);
-            vec3 ambient = mix(gndAmb, skyAmb, hemi) * albedo * ao * (1.0 - metallic * 0.45);
+            vec3 skyAmb = vec3(0.46, 0.52, 0.58);
+            vec3 gndAmb = vec3(0.24, 0.20, 0.14);
+            vec3 ambient = mix(gndAmb, skyAmb, hemi) * albedo * ao * (1.0 - metallic * 0.35);
 
-            // Fresnel environmental sky rim glint on metallic armor & damp mud
+            // Subtle Fresnel rim glint on metallic armor & damp mud
             float envFres = pow(clamp(1.0 - ndv, 0.0, 1.0), 4.0);
-            vec3 envSpec = mix(skyAmb * 0.65, uSunColor * 0.28, ndl) * envFres * (1.0 - roughness) * (0.35 + metallic * 0.65);
+            vec3 envSpec = mix(skyAmb * 0.38, uSunColor * 0.22, ndl) * envFres * (1.0 - roughness) * (0.25 + metallic * 0.45);
 
-            vec3 color = ambient + directSun + envSpec + uEmissive;
-            color = mix(color, vec3(2.4, 2.0, 1.4), uFlash);
+            vec3 color = ambient + directSun + envSpec + clamp(uEmissive, vec3(0.0), vec3(1.6));
+            color = mix(color, vec3(1.4, 1.15, 0.8), uFlash);
 
-            // Atmospheric FogExp2 distance haze
+            // Subtle atmospheric distance haze only on very far horizon (never whites out center)
             float fogAmt = 1.0 - exp(-pow(max(vDist * uFogDensity, 0.0), 2.0));
-            fogAmt = clamp(fogAmt, 0.0, 0.76);
-            vec3 fogLin = pow(max(uFogColor, vec3(0.0)), vec3(2.15));
+            fogAmt = clamp(fogAmt, 0.0, 0.24);
+            vec3 fogLin = pow(max(uFogColor, vec3(0.0)), vec3(1.95));
             color = mix(color, fogLin, fogAmt);
 
             if (uToneMapInline == 1) {
-                color = acesToneMap(color * 1.12);
+                color = acesToneMap(color * 1.0);
                 color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
             }
-            fragColor = vec4(color, uAlpha);
+            fragColor = vec4(clamp(color, 0.0, 1.5), uAlpha);
         }
     """
 
@@ -360,6 +409,9 @@ object PbrShaders {
         }
 
         void main() {
+            // Strictly confine water to actual river/basin channels — never cover dry land!
+            if (vDepth <= 0.025) discard;
+
             vec2 uv1 = vUv + vec2(uTime * 0.032, uTime * 0.018);
             vec2 uv2 = vUv * 1.45 - vec2(uTime * 0.025, -uTime * 0.030);
             vec3 n1 = texture(uWaterNormal, uv1).rgb * 2.0 - 1.0;
@@ -371,37 +423,37 @@ object PbrShaders {
             vec3 H = normalize(V + L);
 
             float fresnel = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.6);
-            vec3 shallowLin = pow(uShallowColor, vec3(2.15));
-            vec3 deepLin = pow(uDeepColor, vec3(2.15));
-            vec3 skyLin = pow(uSkyColor, vec3(2.15));
+            vec3 shallowLin = pow(max(uShallowColor, vec3(0.0)), vec3(1.95));
+            vec3 deepLin = pow(max(uDeepColor, vec3(0.0)), vec3(1.95));
+            vec3 skyLin = pow(max(uSkyColor, vec3(0.0)), vec3(1.95));
 
             float depthT = clamp(vDepth * 1.35, 0.0, 1.0);
             vec3 waterCol = mix(shallowLin, deepLin, depthT);
 
-            // Subtle sky/cloud reflection gradient
-            vec3 refl = skyLin * (0.9 + 0.35 * N.x);
-            waterCol = mix(waterCol, refl, clamp(0.18 + fresnel * 0.72, 0.0, 0.85));
+            // Subtle sky reflection gradient
+            vec3 refl = skyLin * (0.65 + 0.25 * N.x);
+            waterCol = mix(waterCol, refl, clamp(0.14 + fresnel * 0.45, 0.0, 0.55));
 
-            // Sparkling golden afternoon sun glints
+            // Controlled golden sun glints (never whiteout)
             float spec = pow(max(dot(N, H), 0.0), 96.0);
             float broad = pow(max(dot(N, H), 0.0), 16.0);
-            waterCol += uSunColor * (spec * 1.85 + broad * 0.22);
+            waterCol += uSunColor * min(spec * 0.85 + broad * 0.14, 0.90);
 
             // Animated shoreline foam edge
             float foamWave = sin(vWorldPos.x * 2.1 + vWorldPos.z * 1.7 + uTime * 2.6) * 0.5 + 0.5;
-            float foamMask = (1.0 - smoothstep(0.02, 0.22, vDepth)) * (0.45 + foamWave * 0.55);
-            waterCol = mix(waterCol, vec3(0.88, 0.90, 0.86), foamMask * 0.72);
+            float foamMask = (1.0 - smoothstep(0.02, 0.20, vDepth)) * (0.35 + foamWave * 0.45);
+            waterCol = mix(waterCol, vec3(0.68, 0.72, 0.70), foamMask * 0.55);
 
-            float alpha = clamp(0.58 + depthT * 0.34 + foamMask * 0.25, 0.55, 0.94);
+            float alpha = clamp(0.58 + depthT * 0.32 + foamMask * 0.20, 0.55, 0.92);
 
-            float fogAmt = clamp(1.0 - exp(-pow(max(vDist * uFogDensity, 0.0), 2.0)), 0.0, 0.76);
-            vec3 fogLin = pow(uFogColor, vec3(2.15));
+            float fogAmt = clamp(1.0 - exp(-pow(max(vDist * uFogDensity, 0.0), 2.0)), 0.0, 0.24);
+            vec3 fogLin = pow(max(uFogColor, vec3(0.0)), vec3(1.95));
             waterCol = mix(waterCol, fogLin, fogAmt);
 
             if (uToneMapInline == 1) {
-                waterCol = pow(acesToneMap(waterCol * 1.12), vec3(1.0 / 2.2));
+                waterCol = pow(acesToneMap(waterCol * 1.0), vec3(1.0 / 2.2));
             }
-            fragColor = vec4(waterCol, alpha);
+            fragColor = vec4(clamp(waterCol, 0.0, 1.2), alpha);
         }
     """
 
@@ -486,18 +538,18 @@ object PbrShaders {
                 }
             }
 
-            vec3 base = pow(max(ts.rgb * vCol, vec3(0.0)), vec3(2.15));
+            vec3 base = pow(max(ts.rgb * vCol, vec3(0.0)), vec3(1.95));
             // Darker AO near roots, brighter sunlit tips
-            float tipLift = 0.52 + vHeightT * 0.68;
-            vec3 col = base * tipLift * (vec3(0.32, 0.36, 0.34) + uSunColor * 0.65 * (1.0 - shadow * 0.65));
+            float tipLift = 0.52 + vHeightT * 0.65;
+            vec3 col = base * tipLift * (vec3(0.38, 0.42, 0.38) + uSunColor * 0.68 * (1.0 - shadow * 0.56));
 
-            float fogAmt = clamp(1.0 - exp(-pow(max(vDist * uFogDensity, 0.0), 2.0)), 0.0, 0.76);
-            col = mix(col, pow(uFogColor, vec3(2.15)), fogAmt);
+            float fogAmt = clamp(1.0 - exp(-pow(max(vDist * uFogDensity, 0.0), 2.0)), 0.0, 0.24);
+            col = mix(col, pow(max(uFogColor, vec3(0.0)), vec3(1.95)), fogAmt);
 
             if (uToneMapInline == 1) {
-                col = pow(acesToneMap(col * 1.12), vec3(1.0 / 2.2));
+                col = pow(acesToneMap(col * 1.0), vec3(1.0 / 2.2));
             }
-            fragColor = vec4(col, 1.0);
+            fragColor = vec4(clamp(col, 0.0, 1.2), 1.0);
         }
     """
 
@@ -636,12 +688,14 @@ object PbrShaders {
         }
 
         void main() {
-            vec3 hdr = texture(uScene, vUv).rgb + texture(uBloom, vUv).rgb * uBloomStrength;
+            vec3 baseCol = clamp(texture(uScene, vUv).rgb, vec3(0.0), vec3(1.4));
+            vec3 bloomCol = clamp(texture(uBloom, vUv).rgb, vec3(0.0), vec3(0.8));
+            vec3 hdr = baseCol + bloomCol * uBloomStrength;
             vec3 mapped = acesToneMap(hdr * uExposure);
             // Subtle warm tactical vignette
             vec2 vigUv = vUv * (1.0 - vUv.yx);
-            float vig = pow(clamp(vigUv.x * vigUv.y * 15.0, 0.0, 1.0), 0.14);
-            mapped *= mix(0.84, 1.0, vig);
+            float vig = pow(clamp(vigUv.x * vigUv.y * 15.0, 0.0, 1.0), 0.12);
+            mapped *= mix(0.88, 1.0, vig);
             // Gamma to sRGB
             vec3 srgb = pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2));
             fragColor = vec4(srgb, 1.0);

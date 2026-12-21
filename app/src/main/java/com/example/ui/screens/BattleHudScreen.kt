@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
@@ -67,17 +66,21 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import com.example.game.data.AppLanguage
 import com.example.game.data.BuildingType
 import com.example.game.data.CommandTab
@@ -209,13 +212,18 @@ fun BattleHudScreen(
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 MiniHqBar(FriendlyEmerald, hud.playerHqHpRatio)
-                Text(
-                    text = formatTime(hud.elapsedSeconds),
-                    fontFamily = ChakraPetchFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = TacticalAmber,
-                    fontSize = 12.sp
-                )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = formatTime(hud.elapsedSeconds),
+                        fontFamily = ChakraPetchFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = TacticalAmber,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("hud_timer_text")
+                    )
+                }
                 MiniHqBar(EnemyCrimson, hud.enemyHqHpRatio)
             }
 
@@ -311,17 +319,18 @@ fun BattleHudScreen(
             }
         }
 
-        // ---- FLOATING CAMERA CONTROLS PILL (Smooth mobile/desktop quick controls) ----
-        Column(
+        // ---- FLOATING CAMERA CONTROLS PILL (Compact horizontal row, clear of minimap) ----
+        Row(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
+                .align(Alignment.TopEnd)
                 .safeDrawingPadding()
-                .padding(end = 8.dp)
+                .padding(top = 56.dp, end = 8.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(SlateOliveSurfaceGlass)
+                .background(SlateOliveSurfaceGlass.copy(alpha = 0.90f))
                 .border(1.dp, SlateOliveBorder, RoundedCornerShape(12.dp))
-                .padding(vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             IconButton(
                 onClick = { onSetTouchMode(if (touchMode == TouchMode.PAN) TouchMode.SELECT else TouchMode.PAN) },
@@ -864,5 +873,5 @@ private fun formatTime(sec: Float): String {
     val total = sec.toInt().coerceAtLeast(0)
     val m = total / 60
     val s = total % 60
-    return "%02d:%02d".format(m, s)
+    return String.format(Locale.US, "%02d:%02d", m, s)
 }

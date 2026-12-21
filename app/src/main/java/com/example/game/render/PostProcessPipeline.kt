@@ -57,17 +57,20 @@ class PostProcessPipeline {
     fun ensureSize(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         if (w == width && h == height && isReady) return
+        if (brightProgram == 0 || blurProgram == 0 || compositeProgram == 0) {
+            isReady = false
+            return
+        }
         deleteFbos()
         width = w
         height = h
         halfW = (w / 2).coerceAtLeast(1)
         halfH = (h / 2).coerceAtLeast(1)
 
-        // Try RGBA16F first for true HDR bloom, safely fall back to RGBA8 if device rejects float FBO
-        isReady = createFbos(useFloat = true)
+        // Use universal GL_RGBA8 across Android GPUs to avoid driver bugs with RGBA16F linear filtering
+        isReady = createFbos(useFloat = false)
         if (!isReady) {
             deleteFbos()
-            isReady = createFbos(useFloat = false)
         }
     }
 
@@ -145,6 +148,7 @@ class PostProcessPipeline {
     }
 
     fun applyBloomAndComposite(bloomStrength: Float, threshold: Float, exposure: Float, extraBlurPasses: Int) {
+        if (!isReady || brightProgram == 0 || blurProgram == 0 || compositeProgram == 0) return
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glBindVertexArray(emptyVao)

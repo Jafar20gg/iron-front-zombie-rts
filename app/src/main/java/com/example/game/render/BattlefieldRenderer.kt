@@ -50,12 +50,19 @@ class BattlefieldRenderer(
 
     // Shader programs
     private var pbrProgram = 0
+    private var fallbackProgram = 0
+    private var usingFallback = false
     private var waterProgram = 0
     private var grassProgram = 0
     private var unlitProgram = 0
     private var volumetricProgram = 0
     private var shadowProgram = 0
     private val postProcess = PostProcessPipeline()
+
+    // Fallback lit shader uniforms
+    private var uFMvp = 0; private var uFModel = 0; private var uFSunDir = 0
+    private var uFTint = 0; private var uFAlpha = 0; private var uFTex = 0
+    private var uFUseTex = 0; private var uFShaderMode = 0
 
     // Active quality state (switches live on GL thread)
     private var activeQuality: GraphicsQuality = GraphicsQuality.HIGH
@@ -175,86 +182,114 @@ class BattlefieldRenderer(
 
     private fun initShaders() {
         shadowProgram = compileProgram(PbrShaders.SHADOW_VS, PbrShaders.SHADOW_FS)
-        uSMvp = GLES30.glGetUniformLocation(shadowProgram, "uMvp")
+        if (shadowProgram != 0) {
+            uSMvp = GLES30.glGetUniformLocation(shadowProgram, "uMvp")
+        }
+
+        fallbackProgram = compileProgram(PbrShaders.FALLBACK_VS, PbrShaders.FALLBACK_FS)
+        if (fallbackProgram != 0) {
+            uFMvp = GLES30.glGetUniformLocation(fallbackProgram, "uMvp")
+            uFModel = GLES30.glGetUniformLocation(fallbackProgram, "uModel")
+            uFSunDir = GLES30.glGetUniformLocation(fallbackProgram, "uSunDir")
+            uFTint = GLES30.glGetUniformLocation(fallbackProgram, "uTint")
+            uFAlpha = GLES30.glGetUniformLocation(fallbackProgram, "uAlpha")
+            uFTex = GLES30.glGetUniformLocation(fallbackProgram, "uTex")
+            uFUseTex = GLES30.glGetUniformLocation(fallbackProgram, "uUseTex")
+            uFShaderMode = GLES30.glGetUniformLocation(fallbackProgram, "uShaderMode")
+        }
 
         pbrProgram = compileProgram(PbrShaders.PBR_VS, PbrShaders.PBR_FS)
-        uMvp = GLES30.glGetUniformLocation(pbrProgram, "uMvp")
-        uModel = GLES30.glGetUniformLocation(pbrProgram, "uModel")
-        uLightVp = GLES30.glGetUniformLocation(pbrProgram, "uLightVp")
-        uCamPos = GLES30.glGetUniformLocation(pbrProgram, "uCamPos")
-        uSunDir = GLES30.glGetUniformLocation(pbrProgram, "uSunDir")
-        uSunColor = GLES30.glGetUniformLocation(pbrProgram, "uSunColor")
-        uTint = GLES30.glGetUniformLocation(pbrProgram, "uTint")
-        uEmissive = GLES30.glGetUniformLocation(pbrProgram, "uEmissive")
-        uFogColor = GLES30.glGetUniformLocation(pbrProgram, "uFogColor")
-        uFogDensity = GLES30.glGetUniformLocation(pbrProgram, "uFogDensity")
-        uAlpha = GLES30.glGetUniformLocation(pbrProgram, "uAlpha")
-        uMetallic = GLES30.glGetUniformLocation(pbrProgram, "uMetallic")
-        uRoughness = GLES30.glGetUniformLocation(pbrProgram, "uRoughness")
-        uNormalStrength = GLES30.glGetUniformLocation(pbrProgram, "uNormalStrength")
-        uFlash = GLES30.glGetUniformLocation(pbrProgram, "uFlash")
-        uWaterLevel = GLES30.glGetUniformLocation(pbrProgram, "uWaterLevel")
-        uHighGround = GLES30.glGetUniformLocation(pbrProgram, "uHighGround")
-        uShadowSize = GLES30.glGetUniformLocation(pbrProgram, "uShadowSize")
-        uPcfSamples = GLES30.glGetUniformLocation(pbrProgram, "uPcfSamples")
-        uShaderMode = GLES30.glGetUniformLocation(pbrProgram, "uShaderMode")
-        uTime = GLES30.glGetUniformLocation(pbrProgram, "uTime")
-        uUvOffsetX = GLES30.glGetUniformLocation(pbrProgram, "uUvOffsetX")
-        uUvScale = GLES30.glGetUniformLocation(pbrProgram, "uUvScale")
-        uSwayAmp = GLES30.glGetUniformLocation(pbrProgram, "uSwayAmp")
-        uUseTex = GLES30.glGetUniformLocation(pbrProgram, "uUseTex")
-        uUseNormalMap = GLES30.glGetUniformLocation(pbrProgram, "uUseNormalMap")
-        uUseRoughMap = GLES30.glGetUniformLocation(pbrProgram, "uUseRoughMap")
-        uUseShadow = GLES30.glGetUniformLocation(pbrProgram, "uUseShadow")
-        uToneMapInline = GLES30.glGetUniformLocation(pbrProgram, "uToneMapInline")
-        uIsDesert = GLES30.glGetUniformLocation(pbrProgram, "uIsDesert")
-        uTex = GLES30.glGetUniformLocation(pbrProgram, "uTex")
-        uNormalMap = GLES30.glGetUniformLocation(pbrProgram, "uNormalMap")
-        uRoughMap = GLES30.glGetUniformLocation(pbrProgram, "uRoughMap")
-        uRockTex = GLES30.glGetUniformLocation(pbrProgram, "uRockTex")
-        uRockNormalMap = GLES30.glGetUniformLocation(pbrProgram, "uRockNormalMap")
-        uShadowMap = GLES30.glGetUniformLocation(pbrProgram, "uShadowMap")
+        usingFallback = (pbrProgram == 0 && fallbackProgram != 0)
+        if (usingFallback) {
+            android.util.Log.w("BattlefieldRenderer", "PBR shader unavailable; using compatible fallback shader")
+        }
+        if (pbrProgram != 0) {
+            uMvp = GLES30.glGetUniformLocation(pbrProgram, "uMvp")
+            uModel = GLES30.glGetUniformLocation(pbrProgram, "uModel")
+            uLightVp = GLES30.glGetUniformLocation(pbrProgram, "uLightVp")
+            uCamPos = GLES30.glGetUniformLocation(pbrProgram, "uCamPos")
+            uSunDir = GLES30.glGetUniformLocation(pbrProgram, "uSunDir")
+            uSunColor = GLES30.glGetUniformLocation(pbrProgram, "uSunColor")
+            uTint = GLES30.glGetUniformLocation(pbrProgram, "uTint")
+            uEmissive = GLES30.glGetUniformLocation(pbrProgram, "uEmissive")
+            uFogColor = GLES30.glGetUniformLocation(pbrProgram, "uFogColor")
+            uFogDensity = GLES30.glGetUniformLocation(pbrProgram, "uFogDensity")
+            uAlpha = GLES30.glGetUniformLocation(pbrProgram, "uAlpha")
+            uMetallic = GLES30.glGetUniformLocation(pbrProgram, "uMetallic")
+            uRoughness = GLES30.glGetUniformLocation(pbrProgram, "uRoughness")
+            uNormalStrength = GLES30.glGetUniformLocation(pbrProgram, "uNormalStrength")
+            uFlash = GLES30.glGetUniformLocation(pbrProgram, "uFlash")
+            uWaterLevel = GLES30.glGetUniformLocation(pbrProgram, "uWaterLevel")
+            uHighGround = GLES30.glGetUniformLocation(pbrProgram, "uHighGround")
+            uShadowSize = GLES30.glGetUniformLocation(pbrProgram, "uShadowSize")
+            uPcfSamples = GLES30.glGetUniformLocation(pbrProgram, "uPcfSamples")
+            uShaderMode = GLES30.glGetUniformLocation(pbrProgram, "uShaderMode")
+            uTime = GLES30.glGetUniformLocation(pbrProgram, "uTime")
+            uUvOffsetX = GLES30.glGetUniformLocation(pbrProgram, "uUvOffsetX")
+            uUvScale = GLES30.glGetUniformLocation(pbrProgram, "uUvScale")
+            uSwayAmp = GLES30.glGetUniformLocation(pbrProgram, "uSwayAmp")
+            uUseTex = GLES30.glGetUniformLocation(pbrProgram, "uUseTex")
+            uUseNormalMap = GLES30.glGetUniformLocation(pbrProgram, "uUseNormalMap")
+            uUseRoughMap = GLES30.glGetUniformLocation(pbrProgram, "uUseRoughMap")
+            uUseShadow = GLES30.glGetUniformLocation(pbrProgram, "uUseShadow")
+            uToneMapInline = GLES30.glGetUniformLocation(pbrProgram, "uToneMapInline")
+            uIsDesert = GLES30.glGetUniformLocation(pbrProgram, "uIsDesert")
+            uTex = GLES30.glGetUniformLocation(pbrProgram, "uTex")
+            uNormalMap = GLES30.glGetUniformLocation(pbrProgram, "uNormalMap")
+            uRoughMap = GLES30.glGetUniformLocation(pbrProgram, "uRoughMap")
+            uRockTex = GLES30.glGetUniformLocation(pbrProgram, "uRockTex")
+            uRockNormalMap = GLES30.glGetUniformLocation(pbrProgram, "uRockNormalMap")
+            uShadowMap = GLES30.glGetUniformLocation(pbrProgram, "uShadowMap")
+        }
 
         waterProgram = compileProgram(PbrShaders.WATER_VS, PbrShaders.WATER_FS)
-        uWMvp = GLES30.glGetUniformLocation(waterProgram, "uMvp")
-        uWModel = GLES30.glGetUniformLocation(waterProgram, "uModel")
-        uWTime = GLES30.glGetUniformLocation(waterProgram, "uTime")
-        uWCamPos = GLES30.glGetUniformLocation(waterProgram, "uCamPos")
-        uWSunDir = GLES30.glGetUniformLocation(waterProgram, "uSunDir")
-        uWSunColor = GLES30.glGetUniformLocation(waterProgram, "uSunColor")
-        uWShallow = GLES30.glGetUniformLocation(waterProgram, "uShallowColor")
-        uWDeep = GLES30.glGetUniformLocation(waterProgram, "uDeepColor")
-        uWSky = GLES30.glGetUniformLocation(waterProgram, "uSkyColor")
-        uWFogColor = GLES30.glGetUniformLocation(waterProgram, "uFogColor")
-        uWFogDensity = GLES30.glGetUniformLocation(waterProgram, "uFogDensity")
-        uWToneMap = GLES30.glGetUniformLocation(waterProgram, "uToneMapInline")
-        uWNormalTex = GLES30.glGetUniformLocation(waterProgram, "uWaterNormal")
+        if (waterProgram != 0) {
+            uWMvp = GLES30.glGetUniformLocation(waterProgram, "uMvp")
+            uWModel = GLES30.glGetUniformLocation(waterProgram, "uModel")
+            uWTime = GLES30.glGetUniformLocation(waterProgram, "uTime")
+            uWCamPos = GLES30.glGetUniformLocation(waterProgram, "uCamPos")
+            uWSunDir = GLES30.glGetUniformLocation(waterProgram, "uSunDir")
+            uWSunColor = GLES30.glGetUniformLocation(waterProgram, "uSunColor")
+            uWShallow = GLES30.glGetUniformLocation(waterProgram, "uShallowColor")
+            uWDeep = GLES30.glGetUniformLocation(waterProgram, "uDeepColor")
+            uWSky = GLES30.glGetUniformLocation(waterProgram, "uSkyColor")
+            uWFogColor = GLES30.glGetUniformLocation(waterProgram, "uFogColor")
+            uWFogDensity = GLES30.glGetUniformLocation(waterProgram, "uFogDensity")
+            uWToneMap = GLES30.glGetUniformLocation(waterProgram, "uToneMapInline")
+            uWNormalTex = GLES30.glGetUniformLocation(waterProgram, "uWaterNormal")
+        }
 
         grassProgram = compileProgram(PbrShaders.INSTANCED_GRASS_VS, PbrShaders.INSTANCED_GRASS_FS)
-        uGVp = GLES30.glGetUniformLocation(grassProgram, "uVp")
-        uGLightVp = GLES30.glGetUniformLocation(grassProgram, "uLightVp")
-        uGTime = GLES30.glGetUniformLocation(grassProgram, "uTime")
-        uGTex = GLES30.glGetUniformLocation(grassProgram, "uTex")
-        uGShadowMap = GLES30.glGetUniformLocation(grassProgram, "uShadowMap")
-        uGSunColor = GLES30.glGetUniformLocation(grassProgram, "uSunColor")
-        uGFogColor = GLES30.glGetUniformLocation(grassProgram, "uFogColor")
-        uGFogDensity = GLES30.glGetUniformLocation(grassProgram, "uFogDensity")
-        uGShadowSize = GLES30.glGetUniformLocation(grassProgram, "uShadowSize")
-        uGUseShadow = GLES30.glGetUniformLocation(grassProgram, "uUseShadow")
-        uGToneMap = GLES30.glGetUniformLocation(grassProgram, "uToneMapInline")
+        if (grassProgram != 0) {
+            uGVp = GLES30.glGetUniformLocation(grassProgram, "uVp")
+            uGLightVp = GLES30.glGetUniformLocation(grassProgram, "uLightVp")
+            uGTime = GLES30.glGetUniformLocation(grassProgram, "uTime")
+            uGTex = GLES30.glGetUniformLocation(grassProgram, "uTex")
+            uGShadowMap = GLES30.glGetUniformLocation(grassProgram, "uShadowMap")
+            uGSunColor = GLES30.glGetUniformLocation(grassProgram, "uSunColor")
+            uGFogColor = GLES30.glGetUniformLocation(grassProgram, "uFogColor")
+            uGFogDensity = GLES30.glGetUniformLocation(grassProgram, "uFogDensity")
+            uGShadowSize = GLES30.glGetUniformLocation(grassProgram, "uShadowSize")
+            uGUseShadow = GLES30.glGetUniformLocation(grassProgram, "uUseShadow")
+            uGToneMap = GLES30.glGetUniformLocation(grassProgram, "uToneMapInline")
+        }
 
         unlitProgram = compileProgram(PbrShaders.UNLIT_VS, PbrShaders.UNLIT_FS)
-        uUMvp = GLES30.glGetUniformLocation(unlitProgram, "uMvp")
-        uUColor = GLES30.glGetUniformLocation(unlitProgram, "uColor")
-        uUTex = GLES30.glGetUniformLocation(unlitProgram, "uTex")
-        uUUseTex = GLES30.glGetUniformLocation(unlitProgram, "uUseTex")
-        uUToneMap = GLES30.glGetUniformLocation(unlitProgram, "uToneMapInline")
+        if (unlitProgram != 0) {
+            uUMvp = GLES30.glGetUniformLocation(unlitProgram, "uMvp")
+            uUColor = GLES30.glGetUniformLocation(unlitProgram, "uColor")
+            uUTex = GLES30.glGetUniformLocation(unlitProgram, "uTex")
+            uUUseTex = GLES30.glGetUniformLocation(unlitProgram, "uUseTex")
+            uUToneMap = GLES30.glGetUniformLocation(unlitProgram, "uToneMapInline")
+        }
 
         volumetricProgram = compileProgram(PbrShaders.VOLUMETRIC_VS, PbrShaders.VOLUMETRIC_FS)
-        uVMvp = GLES30.glGetUniformLocation(volumetricProgram, "uMvp")
-        uVModel = GLES30.glGetUniformLocation(volumetricProgram, "uModel")
-        uVCamPos = GLES30.glGetUniformLocation(volumetricProgram, "uCamPos")
-        uVColor = GLES30.glGetUniformLocation(volumetricProgram, "uColor")
+        if (volumetricProgram != 0) {
+            uVMvp = GLES30.glGetUniformLocation(volumetricProgram, "uMvp")
+            uVModel = GLES30.glGetUniformLocation(volumetricProgram, "uModel")
+            uVCamPos = GLES30.glGetUniformLocation(volumetricProgram, "uCamPos")
+            uVColor = GLES30.glGetUniformLocation(volumetricProgram, "uColor")
+        }
 
         postProcess.initPrograms(::compileProgram)
     }
@@ -313,8 +348,8 @@ class BattlefieldRenderer(
         viewportH = height.coerceAtLeast(1)
         GLES30.glViewport(0, 0, viewportW, viewportH)
         val aspect = viewportW.toFloat() / viewportH.toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 42f, aspect, 1.0f, 260f)
-        if (initStage >= 5 && activeQuality.enableBloom) {
+        Matrix.perspectiveM(projMatrix, 0, 42f, aspect, 1.0f, 3000.0f)
+        if (initStage >= 5 && activeQuality == GraphicsQuality.ULTRA && activeQuality.enableBloom) {
             postProcess.ensureSize(viewportW, viewportH)
         }
     }
@@ -361,7 +396,7 @@ class BattlefieldRenderer(
                     4 -> {
                         textures.createNatureAndVfxStage()
                         initShadowFbo(activeQuality.shadowSize)
-                        if (activeQuality.enableBloom) {
+                        if (activeQuality == GraphicsQuality.ULTRA && activeQuality.enableBloom) {
                             postProcess.ensureSize(viewportW, viewportH)
                         }
                         initStage = 5
@@ -404,7 +439,7 @@ class BattlefieldRenderer(
             if (prev.propTexSize != activeQuality.propTexSize) {
                 textures.createStructureStage(activeQuality)
             }
-            if (activeQuality.enableBloom) {
+            if (activeQuality == GraphicsQuality.ULTRA && activeQuality.enableBloom) {
                 postProcess.ensureSize(viewportW, viewportH)
             }
             builtFoliageQuality = null
@@ -428,13 +463,16 @@ class BattlefieldRenderer(
         val sx = camp.sunDirX / sunLen; val sy = camp.sunDirY / sunLen; val sz = camp.sunDirZ / sunLen
         currentSunDir[0] = sx; currentSunDir[1] = sy; currentSunDir[2] = sz
 
-        val fogDensity = 0.0068f
-        val sunR = 1.65f; val sunG = 1.44f; val sunB = 1.08f
-        val useBloom = activeQuality.enableBloom && postProcess.isReady
+        val fogDensity = 0.0020f
+        val fogR = camp.fogColorR * 0.42f
+        val fogG = camp.fogColorG * 0.42f
+        val fogB = camp.fogColorB * 0.42f
+        val sunR = 1.38f; val sunG = 1.24f; val sunB = 1.00f
+        val useBloom = (activeQuality == GraphicsQuality.ULTRA && activeQuality.enableBloom && postProcess.isReady && !usingFallback)
         inlineToneMap = if (useBloom) 0 else 1
 
         // ---- PASS 1: PCF Soft Shadow Map ----
-        if (shadowReady) {
+        if (shadowReady && shadowProgram != 0 && !usingFallback) {
             val orthoExtent = 48f
             Matrix.orthoM(lightProj, 0, -orthoExtent, orthoExtent, -orthoExtent, orthoExtent, 6f, 165f)
             Matrix.setLookAtM(
@@ -446,6 +484,9 @@ class BattlefieldRenderer(
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFbo)
             GLES30.glViewport(0, 0, shadowSize, shadowSize)
             GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthMask(true)
+            GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glCullFace(GLES30.GL_FRONT)
             GLES30.glUseProgram(shadowProgram)
             renderShadowCasters(snap)
@@ -469,30 +510,177 @@ class BattlefieldRenderer(
             System.arraycopy(invVpMatrix, 0, latestInvVp, 0, 16)
         }
 
-        // ---- PASS 2: Main HDR PBR Battlefield Scene ----
+        // ---- PASS 2: Main Battlefield Scene ----
         if (useBloom) {
             postProcess.beginScene()
         } else {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, viewportW, viewportH)
         }
-        GLES30.glClearColor(camp.skyColorR * 0.85f, camp.skyColorG * 0.85f, camp.skyColorB * 0.85f, 1f)
+        // Natural blue-slate sky / desert dusk horizon (never pure blinding white)
+        if (camp.isDesert) {
+            GLES30.glClearColor(0.26f, 0.22f, 0.16f, 1f)
+        } else {
+            GLES30.glClearColor(0.14f, 0.21f, 0.28f, 1f)
+        }
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
 
-        val shadowFlag = if (shadowReady) 1 else 0
-        val useNrm = if (activeQuality.enableNormalMaps) 1 else 0
+        val shadowFlag = if (shadowReady && !usingFallback) 1 else 0
+        val useNrm = if (activeQuality.enableNormalMaps && !usingFallback) 1 else 0
 
+        bindMainLitProgram(sx, sy, sz, sunR, sunG, sunB, fogR, fogG, fogB, fogDensity, camp, snap.timeSec, shadowFlag)
+
+        // 1. Multi-layer 1024x1024 PBR Terrain with normal/roughness splatting (opaque)
+        bindPbrMaterial(textures.terrainDetailTex, textures.terrainNormalTex, textures.terrainRoughnessTex, useNrm, 1, 0.02f, 0.85f, 1.0f, shaderMode = 1)
+        setIdentity(modelMatrix)
+        drawPbrMesh(terrainMesh, 1f, 1f, 1f)
+
+        // 2. Detailed Props (opaque except puddles which temporarily enable blend)
+        for (prop in snap.props) {
+            when (prop.kind) {
+                0 -> drawPineTree(prop.x, prop.y, prop.z, prop.scale, snap.timeSec, prop.x * 0.4f, useNrm)
+                1 -> drawPalmTree(prop.x, prop.y, prop.z, prop.scale, snap.timeSec, prop.z * 0.4f, useNrm)
+                2 -> drawBunker(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                3 -> drawRock(prop.x, prop.y, prop.z, prop.scale, prop.yaw, useNrm)
+                4 -> drawSandbagWall(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                5 -> drawCamoTent(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                6 -> drawAmmoCrates(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                7 -> drawSupplyTruck(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                8 -> drawTrench(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
+                9 -> drawBarbedWire(prop.x, prop.y, prop.z, prop.yaw, prop.scale)
+                10 -> drawOakTree(prop.x, prop.y, prop.z, prop.scale, prop.yaw, snap.timeSec, useNrm)
+                11 -> drawRubble(prop.x, prop.y, prop.z, prop.scale, prop.yaw, useNrm)
+                12 -> drawPuddle(prop.x, prop.y, prop.z, prop.scale, prop.yaw)
+                13 -> drawFence(prop.x, prop.y, prop.z, prop.yaw, prop.scale)
+            }
+        }
+
+        // 3. Hardware-instanced lush grass tufts, ferns, and bushes (alpha-cutout, opaque depth)
+        drawInstancedVegetation(snap.timeSec, camp, fogR, fogG, fogB, sunR, sunG, sunB, fogDensity, shadowFlag)
+
+        // 4. Strategic capture flags (opaque)
+        useMainLitProgram()
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+        for (f in snap.flags) {
+            drawFlag(f.x, f.y, f.z, f.owner, f.wavePhase, f.captureProgress, snap.timeSec)
+        }
+
+        // 5. Buildings & Fortifications (opaque)
+        bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.25f, 0.72f, 0.9f)
+        for (b in snap.buildings) {
+            if (!b.revealed) continue
+            drawBuilding(b, snap.showTeamColors, snap.timeSec, useNrm)
+        }
+
+        // 6. Burning destroyed tank wrecks (opaque)
+        for (w in snap.wrecks) {
+            drawWreck(w, useNrm)
+        }
+
+        // 7. Detailed PBR Tanks, Artillery, Commander Vehicles & AT Infantry (opaque)
+        for (u in snap.units) {
+            drawUnit(u, snap.showTeamColors, useNrm)
+        }
+
+        // 8. Fighter-Bombers + Atmospheric Patrolling Observation Airships/Blimps (opaque)
+        for (pl in snap.planes) {
+            drawPlane(pl, snap.timeSec, useNrm)
+        }
+        drawPatrolAirships(snap, terrain, useNrm)
+
+        // ---- Transparent / Blended Passes ----
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // 9. Ground decals (scorched bomb craters + fading glowing embers + tank treads)
+        drawDecals(snap)
+
+        // 10. Animated Water & Rivers (dual normal ripples, shoreline foam, depth tint, dry pixels discarded)
+        drawWater(snap, terrain, fogDensity, fogR, fogG, fogB, sunR, sunG, sunB)
+
+        // 11. Volumetric light cones (tank headlamps + blimp sweeping searchlights)
+        drawVolumetricLights(snap, terrain)
+
+        // 12. Projectiles, muzzle flashes, selection rings & layered VFX particles
+        drawProjectiles(snap)
+        drawMuzzleFlashes(snap.muzzleFlashes)
+        drawRingsAndOverlays(snap, terrain)
+        drawParticles(snap)
+
+        // ---- PASS 3: Subtle Selective Bloom (ULTRA only) + ACES ToneMap Composite ----
+        if (useBloom) {
+            postProcess.applyBloomAndComposite(
+                bloomStrength = 0.12f,
+                threshold = 1.38f,
+                exposure = 1.0f,
+                extraBlurPasses = 2
+            )
+        }
+
+        // Emit world-to-screen projected HUD overlay data
+        emitProjections(snap, cam)
+    }
+
+    private fun useMainLitProgram() {
+        val prog = if (usingFallback) fallbackProgram else pbrProgram
+        if (prog != 0) GLES30.glUseProgram(prog)
+    }
+
+    private fun setEmissive(r: Float, g: Float, b: Float) {
+        if (!usingFallback && pbrProgram != 0) {
+            GLES30.glUniform3f(uEmissive, r * 0.55f, g * 0.55f, b * 0.55f)
+        }
+    }
+
+    private fun setFlash(f: Float) {
+        if (!usingFallback && pbrProgram != 0) {
+            GLES30.glUniform1f(uFlash, f)
+        }
+    }
+
+    private fun setLitAlpha(a: Float) {
+        if (usingFallback) {
+            if (fallbackProgram != 0) GLES30.glUniform1f(uFAlpha, a)
+        } else if (pbrProgram != 0) {
+            GLES30.glUniform1f(uAlpha, a)
+        }
+    }
+
+    private fun bindMainLitProgram(
+        sx: Float, sy: Float, sz: Float,
+        sunR: Float, sunG: Float, sunB: Float,
+        fogR: Float, fogG: Float, fogB: Float,
+        fogDensity: Float, camp: com.example.game.data.CampaignDef,
+        timeSec: Float, shadowFlag: Int
+    ) {
+        if (usingFallback) {
+            if (fallbackProgram == 0) return
+            GLES30.glUseProgram(fallbackProgram)
+            GLES30.glUniform3f(uFSunDir, sx, sy, sz)
+            GLES30.glUniform1f(uFAlpha, 1f)
+            GLES30.glUniform1i(uFTex, 0)
+            GLES30.glUniform1i(uFUseTex, 0)
+            GLES30.glUniform1i(uFShaderMode, 0)
+            return
+        }
+        if (pbrProgram == 0) return
         GLES30.glUseProgram(pbrProgram)
         GLES30.glUniform3f(uCamPos, camPosX, camPosY, camPosZ)
         GLES30.glUniform3f(uSunDir, sx, sy, sz)
         GLES30.glUniform3f(uSunColor, sunR, sunG, sunB)
-        GLES30.glUniform3f(uFogColor, camp.fogColorR, camp.fogColorG, camp.fogColorB)
+        GLES30.glUniform3f(uFogColor, fogR, fogG, fogB)
         GLES30.glUniform1f(uFogDensity, fogDensity)
         GLES30.glUniformMatrix4fv(uLightVp, 1, false, lightVp, 0)
         GLES30.glUniform1f(uAlpha, 1f)
         GLES30.glUniform1f(uFlash, 0f)
         GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
-        GLES30.glUniform1f(uTime, snap.timeSec)
+        GLES30.glUniform1f(uTime, timeSec)
         GLES30.glUniform1f(uUvOffsetX, 0f)
         GLES30.glUniform1f(uUvScale, 1f)
         GLES30.glUniform1f(uSwayAmp, 0f)
@@ -517,90 +705,6 @@ class BattlefieldRenderer(
         GLES30.glUniform1i(uTex, 0)
         GLES30.glUniform1i(uNormalMap, 1)
         GLES30.glUniform1i(uRoughMap, 2)
-
-        // 1. Multi-layer 1024x1024 PBR Terrain with normal/roughness splatting
-        bindPbrMaterial(textures.terrainDetailTex, textures.terrainNormalTex, textures.terrainRoughnessTex, useNrm, 1, 0.02f, 0.85f, 1.0f, shaderMode = 1)
-        setIdentity(modelMatrix)
-        drawPbrMesh(terrainMesh, 1f, 1f, 1f)
-
-        // 2. Ground decals (scorched bomb craters + fading glowing embers + tank treads)
-        drawDecals(snap)
-
-        // 3. Detailed Props (pines, oaks, palms, boulders, rubble, puddles, sandbags, bunkers, fences, tents, crates, trucks, trenches, barbed wire)
-        GLES30.glUseProgram(pbrProgram)
-        for (prop in snap.props) {
-            when (prop.kind) {
-                0 -> drawPineTree(prop.x, prop.y, prop.z, prop.scale, snap.timeSec, prop.x * 0.4f, useNrm)
-                1 -> drawPalmTree(prop.x, prop.y, prop.z, prop.scale, snap.timeSec, prop.z * 0.4f, useNrm)
-                2 -> drawBunker(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
-                3 -> drawRock(prop.x, prop.y, prop.z, prop.scale, prop.yaw, useNrm)
-                4 -> drawSandbagWall(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
-                5 -> drawCamoTent(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
-                6 -> drawAmmoCrates(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
-                7 -> drawSupplyTruck(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
-                8 -> drawTrench(prop.x, prop.y, prop.z, prop.yaw, prop.scale, useNrm)
-                9 -> drawBarbedWire(prop.x, prop.y, prop.z, prop.yaw, prop.scale)
-                10 -> drawOakTree(prop.x, prop.y, prop.z, prop.scale, prop.yaw, snap.timeSec, useNrm)
-                11 -> drawRubble(prop.x, prop.y, prop.z, prop.scale, prop.yaw, useNrm)
-                12 -> drawPuddle(prop.x, prop.y, prop.z, prop.scale, prop.yaw)
-                13 -> drawFence(prop.x, prop.y, prop.z, prop.yaw, prop.scale)
-            }
-        }
-
-        // 4. Hardware-instanced lush grass tufts, ferns, and bushes
-        drawInstancedVegetation(snap.timeSec, camp, sunR, sunG, sunB, fogDensity, shadowFlag)
-
-        // 5. Strategic capture flags
-        GLES30.glUseProgram(pbrProgram)
-        for (f in snap.flags) {
-            drawFlag(f.x, f.y, f.z, f.owner, f.wavePhase, f.captureProgress, snap.timeSec)
-        }
-
-        // 6. Buildings & Fortifications (weathered concrete, corrugated roofs, beacons, glowing watchtower windows)
-        bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.25f, 0.72f, 0.9f)
-        for (b in snap.buildings) {
-            if (!b.revealed) continue
-            drawBuilding(b, snap.showTeamColors, snap.timeSec, useNrm)
-        }
-
-        // 7. Burning destroyed tank wrecks
-        for (w in snap.wrecks) {
-            drawWreck(w, useNrm)
-        }
-
-        // 8. Detailed PBR Tanks, Artillery, Commander Vehicles & AT Infantry
-        for (u in snap.units) {
-            drawUnit(u, snap.showTeamColors, useNrm)
-        }
-
-        // 9. Animated Water & Rivers (dual normal ripples, shoreline foam, depth tint, sky reflection)
-        drawWater(snap, terrain, fogDensity, sunR, sunG, sunB)
-
-        // 10. Fighter-Bombers + Atmospheric Patrolling Observation Airships/Blimps
-        GLES30.glUseProgram(pbrProgram)
-        for (pl in snap.planes) {
-            drawPlane(pl, snap.timeSec, useNrm)
-        }
-        drawPatrolAirships(snap, terrain, useNrm)
-
-        // 11. Volumetric light cones (tank headlamps + blimp sweeping searchlights)
-        drawVolumetricLights(snap, terrain)
-
-        // 12. Projectiles, muzzle flashes, selection rings & layered VFX particles (fire, smoke, incandescent sparks)
-        drawProjectiles(snap)
-        drawMuzzleFlashes(snap.muzzleFlashes)
-        drawRingsAndOverlays(snap, terrain)
-        drawParticles(snap)
-
-        // ---- PASS 3: Selective Bloom + ACESFilmicToneMapping Composite ----
-        if (useBloom) {
-            val bloomStrength = if (activeQuality == GraphicsQuality.ULTRA) 0.56f else 0.42f
-            val blurPasses = if (activeQuality == GraphicsQuality.ULTRA) 3 else 2
-            postProcess.applyBloomAndComposite(bloomStrength = bloomStrength, threshold = 0.98f, exposure = 1.06f, extraBlurPasses = blurPasses)
-        }
-
-        // Emit world-to-screen projected HUD overlay data
-        emitProjections(snap, cam)
     }
 
     private fun rebuildGrassBatches(terrain: TerrainMap, quality: GraphicsQuality) {
@@ -626,6 +730,13 @@ class BattlefieldRenderer(
     ) {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, albedoTex)
+        if (usingFallback) {
+            if (fallbackProgram != 0) {
+                GLES30.glUniform1i(uFUseTex, if (albedoTex != 0) 1 else 0)
+                GLES30.glUniform1i(uFShaderMode, shaderMode)
+            }
+            return
+        }
         GLES30.glUniform1i(uUseTex, if (albedoTex != 0) 1 else 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (useNrm == 1) normalTex else 0)
@@ -699,12 +810,17 @@ class BattlefieldRenderer(
         }
     }
 
-    private fun drawWater(snap: RenderSnapshot, terrain: TerrainMap, fogDensity: Float, sunR: Float, sunG: Float, sunB: Float) {
+    private fun drawWater(
+        snap: RenderSnapshot, terrain: TerrainMap, fogDensity: Float,
+        fogR: Float, fogG: Float, fogB: Float, sunR: Float, sunG: Float, sunB: Float
+    ) {
         val mesh = waterMesh ?: return
+        if (waterProgram == 0) return
         val c = terrain.campaign
         GLES30.glUseProgram(waterProgram)
         GLES30.glDepthMask(false)
         Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, 0f, -0.04f, 0f)
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
         GLES30.glUniformMatrix4fv(uWMvp, 1, false, mvpMatrix, 0)
         GLES30.glUniformMatrix4fv(uWModel, 1, false, modelMatrix, 0)
@@ -714,8 +830,8 @@ class BattlefieldRenderer(
         GLES30.glUniform3f(uWSunColor, sunR, sunG, sunB)
         GLES30.glUniform3f(uWShallow, (c.riverColorR + 0.14f).coerceAtMost(1f), (c.riverColorG + 0.16f).coerceAtMost(1f), (c.riverColorB + 0.08f).coerceAtMost(1f))
         GLES30.glUniform3f(uWDeep, c.riverColorR * 0.42f, c.riverColorG * 0.48f, c.riverColorB * 0.62f)
-        GLES30.glUniform3f(uWSky, c.skyColorR, c.skyColorG, c.skyColorB)
-        GLES30.glUniform3f(uWFogColor, c.fogColorR, c.fogColorG, c.fogColorB)
+        GLES30.glUniform3f(uWSky, c.skyColorR * 0.55f, c.skyColorG * 0.62f, c.skyColorB * 0.72f)
+        GLES30.glUniform3f(uWFogColor, fogR, fogG, fogB)
         GLES30.glUniform1f(uWFogDensity, fogDensity)
         GLES30.glUniform1i(uWToneMap, inlineToneMap)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -727,15 +843,17 @@ class BattlefieldRenderer(
 
     private fun drawInstancedVegetation(
         timeSec: Float, camp: com.example.game.data.CampaignDef,
+        fogR: Float, fogG: Float, fogB: Float,
         sunR: Float, sunG: Float, sunB: Float, fogDensity: Float, shadowFlag: Int
     ) {
+        if (grassProgram == 0) return
         GLES30.glUseProgram(grassProgram)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glUniformMatrix4fv(uGVp, 1, false, vpMatrix, 0)
         GLES30.glUniformMatrix4fv(uGLightVp, 1, false, lightVp, 0)
         GLES30.glUniform1f(uGTime, timeSec)
         GLES30.glUniform3f(uGSunColor, sunR, sunG, sunB)
-        GLES30.glUniform3f(uGFogColor, camp.fogColorR, camp.fogColorG, camp.fogColorB)
+        GLES30.glUniform3f(uGFogColor, fogR, fogG, fogB)
         GLES30.glUniform1f(uGFogDensity, fogDensity)
         GLES30.glUniform1f(uGShadowSize, shadowSize.toFloat())
         GLES30.glUniform1i(uGUseShadow, shadowFlag)
@@ -857,13 +975,15 @@ class BattlefieldRenderer(
     }
 
     private fun drawPuddle(x: Float, y: Float, z: Float, scale: Float, yaw: Float) {
+        GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glDepthMask(false)
         bindPbrMaterial(0, textures.waterNormalTex, 0, 1, 0, 0.08f, 0.09f, 0.25f)
-        GLES30.glUniform1f(uAlpha, 0.68f)
+        setLitAlpha(0.62f)
         setTransform(x, y + 0.02f, z, yaw, scale * 1.45f, 1f, scale)
-        drawPbrMesh(quadMesh, 0.30f, 0.34f, 0.36f)
-        GLES30.glUniform1f(uAlpha, 1f)
+        drawPbrMesh(quadMesh, 0.24f, 0.30f, 0.34f)
+        setLitAlpha(1f)
         GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     private fun drawFence(x: Float, y: Float, z: Float, yaw: Float, scale: Float) {
@@ -923,13 +1043,13 @@ class BattlefieldRenderer(
         bindPbrMaterial(textures.armorTex, textures.armorNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.45f, 0.55f, 0.75f)
         setTransform(x + cos(yaw) * 0.95f, y + 0.62f * scale, z + sin(yaw) * 0.95f, yaw, 0.98f * scale, 0.92f * scale, 1.18f * scale)
         drawPbrMesh(slopedHullMesh, 0.40f, 0.46f, 0.28f)
-        GLES30.glUniform1i(uUseTex, 0)
+        bindPbrMaterial(0, 0, 0, 0, 0, 0.2f, 0.7f, 0.5f)
         setTransform(x, y + 0.24f * scale, z, yaw, 2.85f * scale, 0.32f * scale, 1.2f * scale)
         drawPbrMesh(boxMesh, 0.14f, 0.14f, 0.13f)
     }
 
     private fun drawTrench(x: Float, y: Float, z: Float, yaw: Float, scale: Float, useNrm: Int) {
-        GLES30.glUniform1i(uUseTex, 0)
+        bindPbrMaterial(0, 0, 0, 0, 0, 0.0f, 0.95f, 0.5f)
         setTransform(x, y + 0.05f, z, yaw, 4.4f * scale, 0.12f, 1.5f * scale)
         drawPbrMesh(boxMesh, 0.20f, 0.16f, 0.11f)
         bindPbrMaterial(textures.sandbagTex, textures.sandbagNormalTex, 0, useNrm, 0, 0.0f, 0.95f, 0.95f)
@@ -963,10 +1083,10 @@ class BattlefieldRenderer(
         setTransformTilted(w.x, w.y + 0.88f * s, w.z, w.yaw + 0.65f, -w.tilt, 1.25f * s, 0.50f * s, 1.12f * s)
         drawPbrMesh(slopedTurretMesh, 0.11f, 0.10f, 0.09f)
         if (w.emberStrength > 0.15f) {
-            GLES30.glUniform3f(uEmissive, 2.8f * w.emberStrength, 0.95f * w.emberStrength, 0.14f)
+            setEmissive(2.0f * w.emberStrength, 0.75f * w.emberStrength, 0.14f)
             setTransform(w.x, w.y + 0.80f * s, w.z, 0f, 0.58f * s, 0.24f * s, 0.58f * s)
             drawPbrMesh(boxMesh, 1f, 0.45f, 0.1f)
-            GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+            setEmissive(0f, 0f, 0f)
         }
     }
 
@@ -988,10 +1108,10 @@ class BattlefieldRenderer(
         drawPbrMesh(boxMesh, r, g, b)
         // Glowing beacon finial on flagpole tip
         val pulse = 0.7f + 0.3f * sin(timeSec * 5f)
-        GLES30.glUniform3f(uEmissive, r * 1.8f * pulse, g * 1.8f * pulse, b * 1.8f * pulse)
+        setEmissive(r * 1.3f * pulse, g * 1.3f * pulse, b * 1.3f * pulse)
         setTransform(x, y + 5.18f, z, 0f, 0.28f, 0.28f, 0.28f)
         drawPbrMesh(cylMesh, r, g, b)
-        GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+        setEmissive(0f, 0f, 0f)
     }
 
     private fun drawBuilding(b: RenderBuilding, showTeamColors: Boolean, timeSec: Float, useNrm: Int) {
@@ -1016,11 +1136,11 @@ class BattlefieldRenderer(
                 // Watchtower command room
                 setTransform(b.x, b.y + 2.55f, b.z, b.yaw, 2.95f, 1.05f, 2.55f)
                 drawPbrMesh(boxMesh, tintR, tintG, tintB)
-                // Warmly glowing watchtower windows (bloom!)
-                GLES30.glUniform3f(uEmissive, 2.1f, 1.45f, 0.55f)
+                // Warmly glowing watchtower windows
+                setEmissive(1.5f, 1.05f, 0.40f)
                 setTransform(b.x, b.y + 2.65f, b.z, b.yaw, 3.04f, 0.28f, 1.85f)
                 drawPbrMesh(boxMesh, 1f, 0.85f, 0.5f)
-                GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+                setEmissive(0f, 0f, 0f)
                 // Corrugated metal roof overhang + vents
                 bindPbrMaterial(textures.armorTex, textures.armorNormalTex, textures.armorRoughnessTex, useNrm, 1, 0.72f, 0.48f, 0.9f)
                 setTransform(b.x, b.y + 3.16f, b.z, b.yaw, 3.35f, 0.18f, 2.95f)
@@ -1030,12 +1150,12 @@ class BattlefieldRenderer(
                 // Communications mast & warning beacon
                 setTransform(b.x + 1.15f, b.y + 4.35f, b.z - 0.8f, 0f, 0.12f, 2.9f, 0.12f)
                 drawPbrMesh(cylMesh, 0.76f, 0.76f, 0.70f)
-                val br = if (b.team == Team.PLAYER) 2.5f else 3.1f
-                val bg = if (b.team == Team.PLAYER) 1.65f else 0.35f
-                GLES30.glUniform3f(uEmissive, br * beaconPulse, bg * beaconPulse, 0.15f)
+                val br = if (b.team == Team.PLAYER) 1.6f else 2.1f
+                val bg = if (b.team == Team.PLAYER) 1.1f else 0.30f
+                setEmissive(br * beaconPulse, bg * beaconPulse, 0.15f)
                 setTransform(b.x + 1.15f, b.y + 5.88f, b.z - 0.8f, 0f, 0.28f, 0.28f, 0.28f)
                 drawPbrMesh(cylMesh, 1f, 0.6f, 0.2f)
-                GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+                setEmissive(0f, 0f, 0f)
             }
             BuildingType.TANK_FACTORY -> {
                 bindPbrMaterial(textures.concreteTex, textures.concreteNormalTex, 0, useNrm, 0, 0.18f, 0.84f, 1.0f)
@@ -1047,17 +1167,17 @@ class BattlefieldRenderer(
                 drawPbrMesh(boxMesh, 0.30f, 0.32f, 0.28f)
                 // Vehicle bay doorway with warm interior glow
                 val bx = b.x + cos(b.yaw) * 2.34f; val bz = b.z + sin(b.yaw) * 2.34f
-                GLES30.glUniform3f(uEmissive, 0.85f, 0.56f, 0.20f)
+                setEmissive(0.75f, 0.48f, 0.18f)
                 setTransform(bx, b.y + 0.72f, bz, b.yaw, 0.20f, 1.38f, 2.25f)
                 drawPbrMesh(boxMesh, 0.45f, 0.32f, 0.18f)
-                GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+                setEmissive(0f, 0f, 0f)
                 // Smokestack & beacon
                 setTransform(b.x - 1.3f, b.y + 2.9f, b.z + 1.0f, 0f, 0.45f, 2.4f, 0.45f)
                 drawPbrMesh(cylMesh, 0.26f, 0.26f, 0.24f)
-                GLES30.glUniform3f(uEmissive, 2.8f * beaconPulse, 1.4f * beaconPulse, 0.2f)
+                setEmissive(1.8f * beaconPulse, 0.95f * beaconPulse, 0.18f)
                 setTransform(b.x + 1.8f, b.y + 2.35f, b.z + 1.4f, 0f, 0.22f, 0.22f, 0.22f)
                 drawPbrMesh(cylMesh, 1f, 0.7f, 0.2f)
-                GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+                setEmissive(0f, 0f, 0f)
             }
             BuildingType.SUPPLY_DEPOT -> {
                 bindPbrMaterial(textures.barkTex, 0, 0, 0, 0, 0.0f, 0.88f, 0.5f)
@@ -1097,10 +1217,10 @@ class BattlefieldRenderer(
                 for ((ox, oz) in offsets) {
                     setTransform(b.x + ox, b.y + 0.12f, b.z + oz, 0f, 0.55f, 0.18f, 0.55f)
                     drawPbrMesh(cylMesh, 0.28f, 0.27f, 0.22f)
-                    GLES30.glUniform3f(uEmissive, 2.2f * beaconPulse, 0.25f, 0.15f)
+                    setEmissive(1.6f * beaconPulse, 0.22f, 0.14f)
                     setTransform(b.x + ox, b.y + 0.22f, b.z + oz, 0f, 0.16f, 0.08f, 0.16f)
                     drawPbrMesh(cylMesh, 0.95f, 0.22f, 0.18f)
-                    GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+                    setEmissive(0f, 0f, 0f)
                 }
             }
         }
@@ -1125,7 +1245,7 @@ class BattlefieldRenderer(
             b = if (u.team == Team.PLAYER) 0.28f else 0.40f
         }
 
-        GLES30.glUniform1f(uFlash, u.hitFlash * 0.7f)
+        setFlash(u.hitFlash * 0.7f)
 
         if (u.type.isInfantry) {
             bindPbrMaterial(textures.camoTex, textures.sandbagNormalTex, 0, useNrm, 0, 0.06f, 0.90f, 0.4f)
@@ -1143,7 +1263,7 @@ class BattlefieldRenderer(
             bindPbrMaterial(textures.armorTex, 0, 0, 0, 0, 0.75f, 0.42f, 0.5f)
             setTransform(u.x + cos(u.turretYaw) * 0.46f, u.y + 0.66f, u.z + sin(u.turretYaw) * 0.46f, u.turretYaw, 1.05f, 0.11f, 0.11f)
             drawPbrMesh(boxMesh, 0.22f, 0.22f, 0.20f)
-            GLES30.glUniform1f(uFlash, 0f)
+            setFlash(0f)
             return
         }
 
@@ -1193,15 +1313,15 @@ class BattlefieldRenderer(
         setTransform(rearX - perpX * 0.32f * s, u.y + 0.62f * s, rearZ - perpZ * 0.32f * s, u.bodyYaw, 0.36f * s, 0.14f * s, 0.14f * s)
         drawPbrMesh(cylMesh, 0.18f, 0.17f, 0.16f)
 
-        // Glowing twin front headlamps (bloom-ready!)
+        // Glowing twin front headlamps
         val hlX = u.x + fwdX * (trackLen * 0.46f)
         val hlZ = u.z + fwdZ * (trackLen * 0.46f)
-        GLES30.glUniform3f(uEmissive, 2.2f, 1.95f, 1.25f)
+        setEmissive(1.35f, 1.18f, 0.72f)
         setTransform(hlX + perpX * 0.44f * s, u.y + 0.64f * s, hlZ + perpZ * 0.44f * s, u.bodyYaw, 0.14f * s, 0.14f * s, 0.14f * s)
         drawPbrMesh(boxMesh, 1f, 0.95f, 0.75f)
         setTransform(hlX - perpX * 0.44f * s, u.y + 0.64f * s, hlZ - perpZ * 0.44f * s, u.bodyYaw, 0.14f * s, 0.14f * s, 0.14f * s)
         drawPbrMesh(boxMesh, 1f, 0.95f, 0.75f)
-        GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+        setEmissive(0f, 0f, 0f)
 
         // 3. Turret / Katyusha Rocket Rack / Gun Barrel with Muzzle Brake & Radio Antenna
         if (u.type == UnitType.KATYUSHA || u.barrelStyle == 2) {
@@ -1258,7 +1378,7 @@ class BattlefieldRenderer(
             setTransform(mx, u.y + 1.00f * s, mz, u.turretYaw, barrelThick * 1.35f, barrelThick * 1.55f, barrelThick * 1.55f)
             drawPbrMesh(boxMesh, 0.18f, 0.18f, 0.17f)
         }
-        GLES30.glUniform1f(uFlash, 0f)
+        setFlash(0f)
     }
 
     private fun drawPlane(pl: RenderPlane, timeSec: Float, useNrm: Int) {
@@ -1314,11 +1434,11 @@ class BattlefieldRenderer(
         setTransform(bx, by - 1.55f, bz, yaw, 2.15f, 0.72f, 0.85f)
         drawPbrMesh(slopedHullMesh, 0.26f, 0.28f, 0.24f)
 
-        // Warmly glowing gondola windows (drives selective bloom!)
-        GLES30.glUniform3f(uEmissive, 2.4f, 1.65f, 0.55f)
+        // Warmly glowing gondola windows
+        setEmissive(1.45f, 1.0f, 0.36f)
         setTransform(bx, by - 1.52f, bz, yaw, 1.75f, 0.22f, 0.90f)
         drawPbrMesh(boxMesh, 1f, 0.88f, 0.55f)
-        GLES30.glUniform3f(uEmissive, 0f, 0f, 0f)
+        setEmissive(0f, 0f, 0f)
 
         // Spinning side propellers
         val px = -sin(yaw) * 0.72f; val pz = cos(yaw) * 0.72f
@@ -1331,6 +1451,7 @@ class BattlefieldRenderer(
 
     // Sweeping volumetric searchlight cones under airships + tank headlamp beams
     private fun drawVolumetricLights(snap: RenderSnapshot, terrain: TerrainMap) {
+        if (volumetricProgram == 0) return
         GLES30.glUseProgram(volumetricProgram)
         GLES30.glDepthMask(false)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -1378,6 +1499,7 @@ class BattlefieldRenderer(
     }
 
     private fun drawProjectiles(snap: RenderSnapshot) {
+        if (unlitProgram == 0) return
         GLES30.glUseProgram(unlitProgram)
         GLES30.glUniform1i(uUUseTex, 0)
         GLES30.glUniform1i(uUToneMap, inlineToneMap)
@@ -1389,16 +1511,16 @@ class BattlefieldRenderer(
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
             GLES30.glUniformMatrix4fv(uUMvp, 1, false, mvpMatrix, 0)
             if (pr.isRocket) {
-                GLES30.glUniform4f(uUColor, 2.9f, 1.35f, 0.28f, 1f)
+                GLES30.glUniform4f(uUColor, 1.35f, 0.72f, 0.18f, 1f)
             } else {
-                GLES30.glUniform4f(uUColor, 2.7f, 2.2f, 0.95f, 1f)
+                GLES30.glUniform4f(uUColor, 1.28f, 1.06f, 0.48f, 1f)
             }
             boxMesh?.draw()
         }
     }
 
     private fun drawMuzzleFlashes(flashes: List<RenderMuzzleFlash>) {
-        if (flashes.isEmpty()) return
+        if (flashes.isEmpty() || unlitProgram == 0) return
         GLES30.glUseProgram(unlitProgram)
         GLES30.glDepthMask(false)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
@@ -1410,12 +1532,12 @@ class BattlefieldRenderer(
             setTransform(cx, mf.y, cz, mf.yaw, mf.length * mf.alpha.coerceAtLeast(0.4f), 0.48f * mf.alpha, 0.48f * mf.alpha)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
             GLES30.glUniformMatrix4fv(uUMvp, 1, false, mvpMatrix, 0)
-            GLES30.glUniform4f(uUColor, 3.0f, 1.85f, 0.45f, mf.alpha)
+            GLES30.glUniform4f(uUColor, 1.35f, 0.88f, 0.24f, mf.alpha * 0.9f)
             boxMesh?.draw()
             setTransform(mf.x + cos(mf.yaw) * mf.length * 0.24f, mf.y, mf.z + sin(mf.yaw) * mf.length * 0.24f, mf.yaw, mf.length * 0.5f, 0.30f * mf.alpha, 0.30f * mf.alpha)
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
             GLES30.glUniformMatrix4fv(uUMvp, 1, false, mvpMatrix, 0)
-            GLES30.glUniform4f(uUColor, 3.2f, 2.9f, 2.1f, mf.alpha)
+            GLES30.glUniform4f(uUColor, 1.45f, 1.28f, 0.92f, mf.alpha * 0.9f)
             boxMesh?.draw()
         }
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -1423,6 +1545,7 @@ class BattlefieldRenderer(
     }
 
     private fun drawDecals(snap: RenderSnapshot) {
+        if (unlitProgram == 0) return
         GLES30.glUseProgram(unlitProgram)
         GLES30.glDepthMask(false)
         GLES30.glUniform1i(uUUseTex, 1)
@@ -1437,7 +1560,7 @@ class BattlefieldRenderer(
             GLES30.glUniform4f(uUColor, 1f, 1f, 1f, d.alpha)
             quadMesh?.draw()
 
-            // Slowly cooling glowing ember layer inside fresh bomb craters!
+            // Slowly cooling glowing ember layer inside fresh bomb craters
             if (d.isCrater && d.emberStrength > 0.02f) {
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
                 val pulse = 0.72f + 0.28f * sin(snap.timeSec * 5.2f + d.x * 1.7f)
@@ -1446,7 +1569,7 @@ class BattlefieldRenderer(
                 setTransform(d.x, d.y + 0.06f, d.z, d.yaw, d.size * 0.78f, 1f, d.size * 0.78f)
                 Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
                 GLES30.glUniformMatrix4fv(uUMvp, 1, false, mvpMatrix, 0)
-                GLES30.glUniform4f(uUColor, 2.6f * em, 1.3f * em, 0.35f * em, d.emberStrength)
+                GLES30.glUniform4f(uUColor, 1.35f * em, 0.72f * em, 0.20f * em, d.emberStrength)
                 quadMesh?.draw()
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             }
@@ -1455,6 +1578,7 @@ class BattlefieldRenderer(
     }
 
     private fun drawRingsAndOverlays(snap: RenderSnapshot, terrain: TerrainMap) {
+        if (unlitProgram == 0) return
         GLES30.glUseProgram(unlitProgram)
         GLES30.glDepthMask(false)
         GLES30.glUniform1i(uUUseTex, 1)
@@ -1514,6 +1638,7 @@ class BattlefieldRenderer(
     }
 
     private fun drawParticles(snap: RenderSnapshot) {
+        if (unlitProgram == 0) return
         GLES30.glUseProgram(unlitProgram)
         GLES30.glDepthMask(false)
         GLES30.glUniform1i(uUToneMap, inlineToneMap)
@@ -1550,8 +1675,8 @@ class BattlefieldRenderer(
             }
             Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
             GLES30.glUniformMatrix4fv(uUMvp, 1, false, mvpMatrix, 0)
-            val hdrBoost = if (pt.kind == 1 || pt.kind == 5) 2.2f else 1.0f
-            GLES30.glUniform4f(uUColor, pt.r * hdrBoost, pt.g * hdrBoost, pt.b * hdrBoost, pt.alpha)
+            val hdrBoost = if (pt.kind == 1 || pt.kind == 5) 1.25f else 0.95f
+            GLES30.glUniform4f(uUColor, (pt.r * hdrBoost).coerceAtMost(1.35f), (pt.g * hdrBoost).coerceAtMost(1.35f), (pt.b * hdrBoost).coerceAtMost(1.35f), pt.alpha)
             when (pt.kind) {
                 2 -> { boxMesh?.draw(); GLES30.glUniform1i(uUUseTex, 1) }
                 4 -> quadMesh?.draw()
@@ -1624,10 +1749,11 @@ class BattlefieldRenderer(
         if (shadowFbo != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(shadowFbo), 0)
         if (shadowTex != 0) GLES30.glDeleteTextures(1, intArrayOf(shadowTex), 0)
         shadowFbo = 0; shadowTex = 0
-        listOf(pbrProgram, waterProgram, grassProgram, unlitProgram, volumetricProgram, shadowProgram).forEach {
+        listOf(pbrProgram, fallbackProgram, waterProgram, grassProgram, unlitProgram, volumetricProgram, shadowProgram).forEach {
             if (it != 0) GLES30.glDeleteProgram(it)
         }
-        pbrProgram = 0; waterProgram = 0; grassProgram = 0; unlitProgram = 0; volumetricProgram = 0; shadowProgram = 0
+        pbrProgram = 0; fallbackProgram = 0; waterProgram = 0; grassProgram = 0; unlitProgram = 0; volumetricProgram = 0; shadowProgram = 0
+        usingFallback = false
     }
 
     private fun setIdentity(m: FloatArray) = Matrix.setIdentityM(m, 0)
@@ -1650,6 +1776,15 @@ class BattlefieldRenderer(
     private fun drawPbrMesh(mesh: GlMesh?, r: Float, g: Float, b: Float) {
         if (mesh == null) return
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        if (usingFallback) {
+            if (fallbackProgram == 0) return
+            GLES30.glUniformMatrix4fv(uFMvp, 1, false, mvpMatrix, 0)
+            GLES30.glUniformMatrix4fv(uFModel, 1, false, modelMatrix, 0)
+            GLES30.glUniform3f(uFTint, r, g, b)
+            mesh.draw()
+            return
+        }
+        if (pbrProgram == 0) return
         GLES30.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
         GLES30.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
         GLES30.glUniform3f(uTint, r, g, b)
@@ -1659,17 +1794,24 @@ class BattlefieldRenderer(
     private fun compileProgram(vsSrc: String, fsSrc: String): Int {
         val vs = compileShader(GLES30.GL_VERTEX_SHADER, vsSrc)
         val fs = compileShader(GLES30.GL_FRAGMENT_SHADER, fsSrc)
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GLES30.glDeleteShader(vs)
+            if (fs != 0) GLES30.glDeleteShader(fs)
+            return 0
+        }
         val prog = GLES30.glCreateProgram()
         GLES30.glAttachShader(prog, vs)
         GLES30.glAttachShader(prog, fs)
         GLES30.glLinkProgram(prog)
         val linkStatus = IntArray(1)
         GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, linkStatus, 0)
-        if (linkStatus[0] == 0) {
-            android.util.Log.e("BattlefieldRenderer", "Program link failed: ${GLES30.glGetProgramInfoLog(prog)}")
-        }
         GLES30.glDeleteShader(vs)
         GLES30.glDeleteShader(fs)
+        if (linkStatus[0] == 0) {
+            android.util.Log.e("BattlefieldRenderer", "Program link failed: ${GLES30.glGetProgramInfoLog(prog)}")
+            GLES30.glDeleteProgram(prog)
+            return 0
+        }
         return prog
     }
 
@@ -1682,6 +1824,8 @@ class BattlefieldRenderer(
         if (status[0] == 0) {
             val label = if (type == GLES30.GL_VERTEX_SHADER) "VS" else "FS"
             android.util.Log.e("BattlefieldRenderer", "$label compile failed: ${GLES30.glGetShaderInfoLog(id)}")
+            GLES30.glDeleteShader(id)
+            return 0
         }
         return id
     }

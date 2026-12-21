@@ -73,7 +73,10 @@ fun BattleHistoryDialog(
     onDeleteBattle: (String) -> Unit,
     onSignOut: () -> Unit,
     onClose: () -> Unit,
-    isOnline: Boolean = true
+    isOnline: Boolean = true,
+    isSignedIn: Boolean = true,
+    firebaseAvailable: Boolean = true,
+    onOpenSignIn: () -> Unit = {}
 ) {
     val profile = (profileState as? UiState.Success)?.data
     val displayName = profile?.displayName?.ifBlank { commanderName } ?: commanderName
@@ -199,38 +202,46 @@ fun BattleHistoryDialog(
                     .padding(8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                when (battlesState) {
-                    is UiState.Loading -> Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CircularProgressIndicator(color = TacticalAmber, modifier = Modifier.size(28.dp))
-                        Text(GameStrings.loadingText(lang), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                    }
-                    is UiState.Error -> Text(
-                        text = battlesState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EnemyCrimson
+                if (!isSignedIn) {
+                    Text(
+                        text = GameStrings.offlineLocalModeHint(lang),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TacticalAmber
                     )
-                    is UiState.Success -> {
-                        val records = battlesState.data
-                        if (records.isEmpty()) {
-                            Text(
-                                text = GameStrings.noBattlesYet(lang),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextMuted
-                            )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                items(records, key = { it.id.ifBlank { it.hashCode().toString() } }) { rec ->
-                                    BattleRecordRow(
-                                        record = rec,
-                                        lang = lang,
-                                        onDelete = { if (rec.id.isNotBlank()) onDeleteBattle(rec.id) }
-                                    )
+                } else {
+                    when (battlesState) {
+                        is UiState.Loading -> Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(color = TacticalAmber, modifier = Modifier.size(28.dp))
+                            Text(GameStrings.loadingText(lang), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        is UiState.Error -> Text(
+                            text = battlesState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EnemyCrimson
+                        )
+                        is UiState.Success -> {
+                            val records = battlesState.data
+                            if (records.isEmpty()) {
+                                Text(
+                                    text = GameStrings.noBattlesYet(lang),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(records, key = { it.id.ifBlank { it.hashCode().toString() } }) { rec ->
+                                        BattleRecordRow(
+                                            record = rec,
+                                            lang = lang,
+                                            onDelete = { if (rec.id.isNotBlank()) onDeleteBattle(rec.id) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -238,27 +249,41 @@ fun BattleHistoryDialog(
                 }
             }
 
-            // Footer: Sign Out & Close
+            // Footer: Sign Out / Sign In & Close
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onSignOut,
-                    border = BorderStroke(1.dp, EnemyCrimson.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("history_sign_out_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = null,
-                        tint = EnemyCrimson,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(GameStrings.signOutLabel(lang), color = EnemyCrimson, fontWeight = FontWeight.Bold)
+                if (isSignedIn) {
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        border = BorderStroke(1.dp, EnemyCrimson.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("history_sign_out_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            tint = EnemyCrimson,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(GameStrings.signOutLabel(lang), color = EnemyCrimson, fontWeight = FontWeight.Bold)
+                    }
+                } else if (firebaseAvailable) {
+                    OutlinedButton(
+                        onClick = onOpenSignIn,
+                        border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.8f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("history_sign_in_btn")
+                    ) {
+                        Text(GameStrings.signInWithGoogle(lang), color = TacticalAmber, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Spacer(Modifier.width(8.dp))
                 }
                 OutlinedButton(
                     onClick = onClose,

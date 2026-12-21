@@ -29,7 +29,7 @@ fun handleFirestoreError(
 
     val currentUser = try {
         Firebase.auth.currentUser
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         null
     }
 

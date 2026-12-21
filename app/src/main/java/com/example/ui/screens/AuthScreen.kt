@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,8 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
 import com.example.game.data.AppLanguage
+import com.example.game.data.FirebaseSafety
 import com.example.game.data.GameStrings
 import com.example.ui.components.GoogleSignInButton
 import com.example.ui.components.attemptAutoSignIn
@@ -65,21 +66,25 @@ fun AuthScreen(
     lang: AppLanguage,
     isOnline: Boolean = true,
     onToggleLanguage: () -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueOffline: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val firebaseAvailable = remember(context) { FirebaseSafety.isAvailable(context) }
+    val credentialManager = remember(context) { FirebaseSafety.safeCredentialManager(context) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
+    LaunchedEffect(firebaseAvailable) {
+        if (firebaseAvailable) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
     }
 
     Box(
@@ -227,16 +232,42 @@ fun AuthScreen(
             }
 
             Spacer(Modifier.height(2.dp))
-            GoogleSignInButton(
-                label = GameStrings.signInWithGoogle(lang),
-                onAuthSuccess = {
-                    errorMessage = null
-                    onAuthSuccess()
-                },
-                onAuthError = { msg ->
-                    errorMessage = msg
+            if (firebaseAvailable) {
+                GoogleSignInButton(
+                    label = GameStrings.signInWithGoogle(lang),
+                    onAuthSuccess = {
+                        errorMessage = null
+                        onAuthSuccess()
+                    },
+                    onAuthError = { msg ->
+                        errorMessage = msg
+                    }
+                )
+            } else {
+                Text(
+                    text = GameStrings.offlineLocalModeHint(lang),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TacticalAmber,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (onContinueOffline != null) {
+                OutlinedButton(
+                    onClick = onContinueOffline,
+                    border = BorderStroke(1.dp, SlateOliveBorderStrong),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("auth_continue_offline_btn")
+                ) {
+                    Text(
+                        text = GameStrings.playOffline(lang),
+                        color = TextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-            )
+            }
         }
 
         Surface(

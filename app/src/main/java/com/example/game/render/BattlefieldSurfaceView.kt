@@ -54,8 +54,16 @@ class BattlefieldSurfaceView(
 
     init {
         setEGLContextClientVersion(3)
-        setEGLConfigChooser(8, 8, 8, 0, 16, 0)
-        holder.setFormat(PixelFormat.OPAQUE)
+        try {
+            setEGLConfigChooser(8, 8, 8, 0, 16, 0)
+        } catch (_: IllegalArgumentException) {
+            // Fall back to GLSurfaceView default EGL config on devices rejecting 8/8/8/0/16
+        }
+        try {
+            holder.setFormat(PixelFormat.OPAQUE)
+        } catch (_: Throwable) {
+            // Ignore surface format rejection on exotic devices
+        }
         preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY

@@ -319,45 +319,70 @@ class BattlefieldRenderer(
         }
     }
 
+    private var glFaultLogged = false
+
     override fun onDrawFrame(gl: GL10?) {
         val nowNs = System.nanoTime()
         val dt = ((nowNs - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
         lastFrameNs = nowNs
 
-        // Progressive warm-up: frame 0 clears to #101511 and swaps in <15ms
-        if (initStage < 5) {
-            GLES30.glViewport(0, 0, viewportW, viewportH)
+        try {
+            // Progressive warm-up: frame 0 clears to #101511 and swaps in <15ms
+            if (initStage < 5) {
+                GLES30.glViewport(0, 0, viewportW, viewportH)
+                GLES30.glClearColor(0.063f, 0.082f, 0.067f, 1f)
+                GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+                when (initStage) {
+                    0 -> {
+                        activeQuality = cameraProvider().graphicsQuality
+                        initStage = 1
+                    }
+                    1 -> {
+                        initShaders()
+                        initStage = 2
+                    }
+                    2 -> {
+                        initMeshes()
+                        initStage = 3
+                    }
+                    3 -> {
+                        try {
+                            textures.createTerrainStage(activeQuality)
+                            textures.createStructureStage(activeQuality)
+                        } catch (oom: OutOfMemoryError) {
+                            android.util.Log.e("BattlefieldRenderer", "OOM generating PBR textures; downgrading to MEDIUM", oom)
+                            activeQuality = GraphicsQuality.MEDIUM
+                            System.gc()
+                            textures.createTerrainStage(activeQuality)
+                            textures.createStructureStage(activeQuality)
+                        }
+                        initStage = 4
+                    }
+                    4 -> {
+                        textures.createNatureAndVfxStage()
+                        initShadowFbo(activeQuality.shadowSize)
+                        if (activeQuality.enableBloom) {
+                            postProcess.ensureSize(viewportW, viewportH)
+                        }
+                        initStage = 5
+                    }
+                }
+                return
+            }
+            renderSceneFrame(dt)
+        } catch (t: Throwable) {
+            if (!glFaultLogged) {
+                glFaultLogged = true
+                android.util.Log.e("BattlefieldRenderer", "Recovered from GL frame error", t)
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, viewportW.coerceAtLeast(1), viewportH.coerceAtLeast(1))
             GLES30.glClearColor(0.063f, 0.082f, 0.067f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-            when (initStage) {
-                0 -> {
-                    activeQuality = cameraProvider().graphicsQuality
-                    initStage = 1
-                }
-                1 -> {
-                    initShaders()
-                    initStage = 2
-                }
-                2 -> {
-                    initMeshes()
-                    initStage = 3
-                }
-                3 -> {
-                    textures.createTerrainStage(activeQuality)
-                    textures.createStructureStage(activeQuality)
-                    initStage = 4
-                }
-                4 -> {
-                    textures.createNatureAndVfxStage()
-                    initShadowFbo(activeQuality.shadowSize)
-                    if (activeQuality.enableBloom) {
-                        postProcess.ensureSize(viewportW, viewportH)
-                    }
-                    initStage = 5
-                }
-            }
-            return
         }
+    }
+
+    private fun renderSceneFrame(dt: Float) {
 
         onFrameTick(dt)
 
@@ -1638,6 +1663,11 @@ class BattlefieldRenderer(
         GLES30.glAttachShader(prog, vs)
         GLES30.glAttachShader(prog, fs)
         GLES30.glLinkProgram(prog)
+        val linkStatus = IntArray(1)
+        GLES30.glGetProgramiv(prog, GLES30.GL_LINK_STATUS, linkStatus, 0)
+        if (linkStatus[0] == 0) {
+            android.util.Log.e("BattlefieldRenderer", "Program link failed: ${GLES30.glGetProgramInfoLog(prog)}")
+        }
         GLES30.glDeleteShader(vs)
         GLES30.glDeleteShader(fs)
         return prog
@@ -1647,6 +1677,12 @@ class BattlefieldRenderer(
         val id = GLES30.glCreateShader(type)
         GLES30.glShaderSource(id, src)
         GLES30.glCompileShader(id)
+        val status = IntArray(1)
+        GLES30.glGetShaderiv(id, GLES30.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            val label = if (type == GLES30.GL_VERTEX_SHADER) "VS" else "FS"
+            android.util.Log.e("BattlefieldRenderer", "$label compile failed: ${GLES30.glGetShaderInfoLog(id)}")
+        }
         return id
     }
 }

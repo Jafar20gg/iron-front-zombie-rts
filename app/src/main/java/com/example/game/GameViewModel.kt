@@ -131,10 +131,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     var rendererRef: BattlefieldRenderer? = null
 
     init {
-        soundEngine.muted = _settings.value.muted
+        try {
+            soundEngine.muted = _settings.value.muted
+        } catch (_: Throwable) {
+            // Audio hardware may be unavailable on some devices
+        }
         simulation.setShowTeamColors(_settings.value.showTeamColors)
-        simulation.setupBattle(_selectedCampaign.value, _selectedNation.value, _selectedDifficulty.value, startPlaying = false)
-        latestRenderSnap = simulation.buildRenderSnapshot()
+        try {
+            simulation.setupBattle(_selectedCampaign.value, _selectedNation.value, _selectedDifficulty.value, startPlaying = false)
+            latestRenderSnap = simulation.buildRenderSnapshot()
+        } catch (_: Throwable) {
+            // Ensure ViewModel construction never throws on launch
+        }
     }
 
     fun onGlFrameTick(dt: Float) {

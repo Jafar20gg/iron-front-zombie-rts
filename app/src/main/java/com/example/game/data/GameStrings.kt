@@ -339,5 +339,28 @@ object GameStrings {
             GraphicsQuality.ULTRA -> "Ultra"
         }
     }
-}
 
+    fun crashTitle(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "تم رصد خطأ في التشغيل السابق" else "Previous Launch Error Detected"
+
+    fun crashSubtitle(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "انسخ التفاصيل أدناه للمراجعة، أو تابع الدخول إلى اللعبة." else "Copy the error log below for debugging, or continue into the game."
+
+    fun copyError(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "نسخ الخطأ" else "Copy Error"
+
+    fun copiedError(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "تم النسخ" else "Copied"
+
+    fun continueToGame(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "متابعة للعبة" else "Continue to Game"
+
+    fun guestCommander(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "وضع محلي" else "Local Play"
+
+    fun offlineLocalModeHint(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "تعمل اللعبة الآن في الوضع المحلي بدون اتصال بالسحابة." else "Playing in local offline mode without cloud sync."
+
+    fun playOffline(lang: AppLanguage): String =
+        if (lang == AppLanguage.AR) "متابعة بدون تسجيل" else "Continue Offline"
+}

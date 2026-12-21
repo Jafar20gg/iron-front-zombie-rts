@@ -22,21 +22,17 @@ import kotlinx.coroutines.tasks.await
 
 class CloudRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth? = null
 ) {
-    constructor(context: Context) : this(createFirestore(context))
-
     companion object {
         private const val OFFLINE_CACHE_BYTES = 50L * 1024L * 1024L
 
         @Volatile
         private var cacheConfigured = false
 
-        fun createFirestore(context: Context): FirebaseFirestore {
+        fun createFirestore(context: Context): FirebaseFirestore? {
             val appContext = context.applicationContext
-            val db = FirebaseFirestore.getInstance(
-                appContext.getString(R.string.firestore_database_id)
-            )
+            val db = FirebaseSafety.safeFirestore(appContext) ?: return null
             if (!cacheConfigured) {
                 synchronized(this) {
                     if (!cacheConfigured) {
@@ -48,8 +44,8 @@ class CloudRepository(
                                     }
                                 )
                             }
-                        } catch (_: IllegalStateException) {
-                            // Already initialized; existing persistent cache remains active.
+                        } catch (_: Throwable) {
+                            // Already initialized or unsupported; continue with default cache.
                         } finally {
                             cacheConfigured = true
                         }
@@ -60,8 +56,14 @@ class CloudRepository(
         }
     }
 
+    private fun currentUserUid(): String? = try {
+        auth?.currentUser?.uid
+    } catch (_: Throwable) {
+        null
+    }
+
     private fun requireUserId(): String =
-        auth.currentUser?.uid
+        currentUserUid()
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
     private fun sanitizedDisplayName(raw: String?): String {
@@ -89,7 +91,7 @@ class CloudRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.GET, path)
                 }
                 throw error
@@ -114,7 +116,7 @@ class CloudRepository(
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
                 val exceptionToLog = firestoreError ?: (error as? Exception)
-                if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                if (exceptionToLog != null && auth?.currentUser?.uid == userId) {
                     handleFirestoreError(exceptionToLog, OperationType.LIST, path)
                 }
                 throw error
@@ -130,7 +132,7 @@ class CloudRepository(
         lastCampaign: CampaignId,
         lastDifficulty: AiDifficulty
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var docPath = "users/${auth?.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val ref = db.collection("users").document(uid)
@@ -171,7 +173,7 @@ class CloudRepository(
         lastCampaign: CampaignId,
         lastDifficulty: AiDifficulty
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var docPath = "users/${auth?.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val ref = db.collection("users").document(uid)
@@ -179,7 +181,7 @@ class CloudRepository(
             val snap = ref.get().await()
             if (!snap.exists()) {
                 return ensureProfile(
-                    displayName = auth.currentUser?.displayName,
+                    displayName = auth?.currentUser?.displayName,
                     language = language,
                     muted = muted,
                     edgeScroll = edgeScroll,
@@ -218,7 +220,7 @@ class CloudRepository(
         victory: Boolean,
         stats: BattleStats
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/battles"
+        var docPath = "users/${auth?.currentUser?.uid ?: "unauthenticated"}/battles"
         return try {
             val uid = requireUserId()
             val profileRef = db.collection("users").document(uid)
@@ -303,7 +305,7 @@ class CloudRepository(
     }
 
     suspend fun deleteBattle(battleId: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/battles/$battleId"
+        var docPath = "users/${auth?.currentUser?.uid ?: "unauthenticated"}/battles/$battleId"
         return try {
             val uid = requireUserId()
             require(battleId.isNotBlank()) { "Battle ID must not be blank" }
